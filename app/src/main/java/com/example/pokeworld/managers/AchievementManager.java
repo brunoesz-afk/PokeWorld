@@ -57,6 +57,12 @@ public class AchievementManager {
         d("Talentos", "Aprendiz", "Gaste 5 pontos de talento", "🌱", Metric.TALENT_POINTS, 5, 300, 0);
         d("Talentos", "Especialista", "Gaste 20 pontos de talento", "🌳", Metric.TALENT_POINTS, 20, 2000, 3);
         d("Talentos", "Portador de Runa", "Equipe uma runa", "🔷", Metric.RUNE, 1, 500, 1);
+        // marcos novos da Pokédex (sempre no fim: o índice na lista é a chave da recompensa já reivindicada)
+        d("Pokédex", "Quase lá", "Descubra 100 espécies diferentes", "🗺️", Metric.SPECIES_SEEN, 100, 6000, 5);
+        d("Pokédex", "Pokédex Completa", "Descubra todas as 115 espécies", "📖", Metric.SPECIES_SEEN, 115, 12000, 15);
+        d("Pokédex", "Domador Veterano", "Capture 50 espécies diferentes", "🎖️", Metric.SPECIES_CAPTURED, 50, 5000, 5);
+        d("Pokédex", "Mestre Domador", "Capture 100 espécies diferentes", "🏆", Metric.SPECIES_CAPTURED, 100, 10000, 10);
+        d("Pokédex", "Pokédex Perfeita", "Capture todas as 115 espécies", "👑", Metric.SPECIES_CAPTURED, 115, 20000, 20);
     }
 
     private final UIManager ui;

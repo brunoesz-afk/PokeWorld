@@ -16,7 +16,8 @@ public class MissionUI extends BaseUI {
     public RectF exitBtn = new RectF();
     public RectF tabJourney = new RectF(), tabDaily = new RectF();
     public RectF tabEvents = new RectF();
-    public boolean showDaily = false, showEvents = false;
+    public RectF tabWeekly = new RectF();
+    public boolean showDaily = false, showEvents = false, showWeekly = false;
     public final RectF claimAllBtn = new RectF();
     /** Botões REIVINDICAR do último desenho: retângulo + chave ("q:id", "d:i" ou "bonus"). */
     public final java.util.List<RectF> claimRects = new java.util.ArrayList<>();
@@ -34,18 +35,22 @@ public class MissionUI extends BaseUI {
         claimRects.clear(); claimKeys.clear(); claimAllBtn.setEmpty();
         int readyAll = mm.readyJourneyCount() + mm.readyDailyCount();
         if (readyAll > 0) {
-            claimAllBtn.set(w - 36 - 360, 112, w - 36, 154);
+            claimAllBtn.set(w - 36 - 330, 112, w - 36, 154);
             pillButton(canvas, claimAllBtn, "🎁 REIVINDICAR TUDO (" + readyAll + ")", C_GOOD, 22);
         }
 
         // abas: Jornada | Diárias
-        tabJourney.set(36, 112, 36 + 220, 154);
-        tabDaily.set(36 + 232, 112, 36 + 232 + 260, 154);
-        tabEvents.set(36 + 232 + 272, 112, 36 + 232 + 272 + 250, 154);
-        actionButton(canvas, tabJourney, "📖 JORNADA", showDaily || showEvents, C_ACCENT);
-        actionButton(canvas, tabDaily, "📅 DIÁRIAS " + mm.dailiesDone() + "/3", !showDaily || showEvents, C_GOOD);
-        actionButton(canvas, tabEvents, "🎉 EVENTOS", !showEvents, Color.rgb(255, 150, 90));
+        tabJourney.set(36, 112, 36 + 190, 154);
+        tabDaily.set(36 + 200, 112, 36 + 200 + 220, 154);
+        tabWeekly.set(36 + 430, 112, 36 + 430 + 220, 154);
+        tabEvents.set(36 + 660, 112, 36 + 660 + 190, 154);
+        boolean journey = !showDaily && !showEvents && !showWeekly;
+        pillTab(canvas, tabJourney, "📖 JORNADA", journey, C_ACCENT);
+        pillTab(canvas, tabDaily, "📅 DIÁRIAS " + mm.dailiesDone() + "/3", showDaily, C_GOOD);
+        pillTab(canvas, tabWeekly, "🗓 SEMANAIS " + mm.weekliesDone() + "/3", showWeekly, Color.rgb(120, 200, 255));
+        pillTab(canvas, tabEvents, "🎉 EVENTOS", showEvents, Color.rgb(255, 150, 90));
         if (showEvents) { drawEvents(canvas, w, h); return; }
+        if (showWeekly) { drawWeekly(canvas, gv, w, h); return; }
         if (showDaily) { drawDaily(canvas, gv, w, h); return; }
         // barra geral da jornada
         bar(canvas, new RectF(36, 162, w - 36, 176), mm.doneCount() / (float) total, C_ACCENT);
@@ -87,6 +92,53 @@ public class MissionUI extends BaseUI {
                 text(canvas, prog + " / " + q.target, pb.centerX(), pb.bottom + 20, 16, Color.WHITE, Paint.Align.CENTER, false);
             }
             y += cardH + gap;
+        }
+    }
+
+    /** Aba: cheia na cor quando está selecionada, escura quando não. */
+    private void pillTab(Canvas canvas, RectF r, String label, boolean active, int color) {
+        panel(canvas, r, active ? color : Color.argb(220, 30, 42, 62), active ? Color.WHITE : C_LINE, active ? 3 : 2);
+        paint.setTextSize(20);
+        text(canvas, fit(label, r.width() - 12), r.centerX(), r.centerY() + 7, 20, active ? Color.BLACK : Color.WHITE, Paint.Align.CENTER, true);
+    }
+
+    private void drawWeekly(Canvas canvas, GameView gv, float w, float h) {
+        MissionManager mm = gv.missions;
+        java.util.List<MissionManager.Daily> ws = mm.weeklies();
+        int left = MissionManager.weekDaysLeft();
+        text(canvas, "Missões da semana — renovam na segunda (faltam " + left + (left == 1 ? " dia)" : " dias)"), 40, 196, 24, Color.WHITE, Paint.Align.LEFT, true);
+        float y = 214, gap = 10, cardH = Math.min(110, (h - y - 120) / 3f);
+        for (int i = 0; i < ws.size(); i++) {
+            MissionManager.Daily q = ws.get(i);
+            boolean done = mm.weeklyDone(i);
+            int prog = done ? q.target : mm.weeklyProgress(q);
+            boolean ready = !done && prog >= q.target;
+            RectF card = new RectF(36, y, w - 36, y + cardH);
+            panel(canvas, card, done ? Color.argb(230, 20, 48, 34) : ready ? Color.argb(235, 60, 52, 18) : C_PANEL, done ? C_GOOD : ready ? C_ACCENT : C_LINE, ready ? 4 : 2);
+            text(canvas, fit((done ? "✅ " : ready ? "🎁 " : "🗓 ") + q.title, card.width() * 0.5f), card.left + 18, card.top + 36, 24, done ? C_GOOD : ready ? C_ACCENT : Color.WHITE, Paint.Align.LEFT, true);
+            if (ready) {
+                text(canvas, q.rewardText(), card.right - 276, card.top + 36, 20, Color.rgb(255, 214, 90), Paint.Align.RIGHT, true);
+                RectF cb = new RectF(card.right - 262, card.top + 8, card.right - 14, card.top + 8 + Math.min(52, cardH - 16));
+                pillButton(canvas, cb, "REIVINDICAR", C_GOOD, 22);
+                claimRects.add(cb); claimKeys.add("w:" + i);
+            } else {
+                text(canvas, q.rewardText(), card.right - 18, card.top + 36, 20, Color.rgb(255, 214, 90), Paint.Align.RIGHT, true);
+            }
+            RectF pb = new RectF(card.left + 18, card.top + 54, card.right - 18, card.top + 70);
+            bar(canvas, pb, prog / (float) q.target, done ? C_GOOD : C_ACCENT);
+            text(canvas, prog + " / " + q.target, pb.centerX(), pb.bottom + 20, 16, Color.WHITE, Paint.Align.CENTER, false);
+            y += cardH + gap;
+        }
+        RectF bonus = new RectF(36, y, w - 36, y + 70);
+        boolean got = mm.weeklyBonusTaken();
+        panel(canvas, bonus, got ? Color.argb(230, 20, 48, 34) : C_PANEL, got ? C_GOOD : Color.rgb(120, 200, 255), 2);
+        if (mm.weeklyBonusReady()) {
+            text(canvas, "🏆 Baú semanal: 💎 5 gemas + 2x Gema de Boost + 🪙", bonus.left + 20, bonus.centerY() + 8, 22, Color.rgb(255, 214, 90), Paint.Align.LEFT, true);
+            RectF cb = new RectF(bonus.right - 262, bonus.top + 10, bonus.right - 14, bonus.bottom - 10);
+            pillButton(canvas, cb, "REIVINDICAR", C_GOOD, 22);
+            claimRects.add(cb); claimKeys.add("wbonus");
+        } else {
+            text(canvas, (got ? "✅ " : "🏆 ") + "Cumpra as 3 semanais: baú com 💎 5 gemas + 2x Gema de Boost", bonus.centerX(), bonus.centerY() + 8, 22, got ? C_GOOD : Color.rgb(255, 214, 90), Paint.Align.CENTER, true);
         }
     }
 

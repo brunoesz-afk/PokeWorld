@@ -73,7 +73,7 @@ public final class RewardActions {
 
     private static void openMissions(GameView gv, boolean daily, boolean events) {
         MissionUI m = (MissionUI) gv.ui.getHandler(UIManager.UIState.MISSIONS);
-        if (m != null) { m.showDaily = daily; m.showEvents = events; }
+        if (m != null) { m.showDaily = daily; m.showEvents = events; m.showWeekly = false; }
         gv.ui.state = UIManager.UIState.MISSIONS;
     }
 }

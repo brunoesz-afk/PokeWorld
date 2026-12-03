@@ -50,6 +50,9 @@ public final class RewardManager {
     public static int today() { return dayKey(clock.get()); }
     public static int yesterday() { Calendar c = clock.get(); c.add(Calendar.DAY_OF_YEAR, -1); return dayKey(c); }
     public static int weekday() { return clock.get().get(Calendar.DAY_OF_WEEK) - 1; }   // 0 = domingo
+    public static int daysAgo(int n) { Calendar c = clock.get(); c.add(Calendar.DAY_OF_YEAR, -n); return dayKey(c); }
+    /** A sequência continua se o último presente foi ontem ou anteontem (1 dia perdido é perdoado). */
+    static boolean keepsStreak(int last) { return last != 0 && (last == yesterday() || last == daysAgo(2)); }
 
     // ------------------------------------------------------------------ presente diário (7 dias)
     public static final Prize[] GIFTS = {
@@ -66,21 +69,21 @@ public final class RewardManager {
     public static int giftClaimedInCycle(Store s) {
         int last = s.get("gift_last", 0), streak = s.get("gift_streak", 0);
         if (last == today()) return ((streak - 1) % 7) + 1;
-        if (last == yesterday()) return streak % 7;
+        if (keepsStreak(last)) return streak % 7;
         return 0;
     }
 
     public static boolean giftReady(Store s) { return s.get("gift_last", 0) != today(); }
     public static int giftStreak(Store s) {
         int last = s.get("gift_last", 0);
-        return (last == today() || last == yesterday()) ? s.get("gift_streak", 0) : 0;
+        return (last == today() || keepsStreak(last)) ? s.get("gift_streak", 0) : 0;
     }
 
     /** Entrega o presente de hoje. Retorna null se já foi pego. */
     public static Prize claimGift(GameView gv, Store s) {
         if (!giftReady(s)) return null;
         int idx = giftClaimedInCycle(s);
-        int streak = (s.get("gift_last", 0) == yesterday() ? s.get("gift_streak", 0) : 0) + 1;
+        int streak = (keepsStreak(s.get("gift_last", 0)) ? s.get("gift_streak", 0) : 0) + 1;
         s.set("gift_last", today());
         s.set("gift_streak", streak);
         Prize p = GIFTS[idx % 7];

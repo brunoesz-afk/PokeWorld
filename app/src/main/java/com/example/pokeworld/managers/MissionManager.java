@@ -326,6 +326,91 @@ public class MissionManager {
     public boolean dailyBonusTaken() { return db != null && db.getKv("daily_bonus", 0) == 1; }
     public int dailiesDone() { int n = 0; for (int i = 0; i < 3; i++) if (dailyDone(i)) n++; return n; }
 
+    // ---------------------------------------------------------------- missões semanais (3 por semana, renovam na segunda)
+    private static final Daily[] WEEKLY_POOL = {
+        new Daily("Grande caçada: derrote 400 Pokémon", Metric.KILLS, 400, 4000, "Pokébola", 15),
+        new Daily("Mestre das capturas: capture 15 Pokémon", Metric.CAPTURES, 15, 3500, "Ultra Ball", 5),
+        new Daily("Terror dos chefes: derrote 8 chefes", Metric.BOSS_KILLS, 8, 6000, "Pedra Fogo", 2),
+        new Daily("Rumo ao topo: conclua 6 andares da Torre", Metric.TOWER_RUNS, 6, 5000, "Runa de Ferro", 2),
+        new Daily("Pescador dedicado: pesque 20 peixes", Metric.FISH, 20, 3000, "Fruta", 15),
+        new Daily("Grande colheita: colha 20 hortas", Metric.HARVESTS, 20, 3000, "Madeira", 40),
+        new Daily("Muralha: repele 6 invasões", Metric.RAIDS_WON, 6, 5000, "Ferro", 20),
+    };
+
+    /** Semana de segunda a domingo, numerada em dias desde 1970 (1/1/1970 foi quinta). */
+    static int weekNum() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        long ms = c.getTimeInMillis() + c.getTimeZone().getOffset(c.getTimeInMillis());
+        long day = Math.floorDiv(ms, 86400000L);
+        return (int) ((day + 3) / 7);
+    }
+
+    private List<Daily> weekList;
+    private int weekNumCache = -1;
+
+    public List<Daily> weeklies() {
+        int w = weekNum();
+        if (weekList != null && weekNumCache == w && db != null) return weekList;
+        java.util.Random r = new java.util.Random(w * 104729L);
+        List<Daily> pool = new ArrayList<>(java.util.Arrays.asList(WEEKLY_POOL));
+        java.util.Collections.shuffle(pool, r);
+        weekList = new ArrayList<>(pool.subList(0, 3));
+        weekNumCache = w;
+        if (db == null) return weekList;
+        if (db.getKv("weekly_week", 0) != w) {
+            db.setKv("weekly_week", w);
+            for (Metric m : Metric.values()) db.setKv("wbase_" + m.name(), db.getKv("stat_" + m.name(), 0));
+            for (int i = 0; i < 3; i++) db.setKv("weekly_done_" + i, 0);
+            db.setKv("weekly_bonus", 0);
+        }
+        return weekList;
+    }
+
+    public int weeklyProgress(Daily q) {
+        if (db == null) return 0;
+        return Math.min(q.target, Math.max(0, db.getKv("stat_" + q.metric.name(), 0) - db.getKv("wbase_" + q.metric.name(), 0)));
+    }
+    public boolean weeklyDone(int i) { return db != null && db.getKv("weekly_done_" + i, 0) == 1; }
+    public boolean weeklyBonusTaken() { return db != null && db.getKv("weekly_bonus", 0) == 1; }
+    public int weekliesDone() { int n = 0; for (int i = 0; i < 3; i++) if (weeklyDone(i)) n++; return n; }
+    public boolean weeklyReady(int i) {
+        List<Daily> ws = weeklies();
+        return db != null && i >= 0 && i < ws.size() && !weeklyDone(i) && weeklyProgress(ws.get(i)) >= ws.get(i).target;
+    }
+    public boolean weeklyBonusReady() { return db != null && weekliesDone() == 3 && !weeklyBonusTaken(); }
+    /** Dias que faltam para a semana virar (segunda 00h). */
+    public static int weekDaysLeft() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        long ms = c.getTimeInMillis() + c.getTimeZone().getOffset(c.getTimeInMillis());
+        long day = Math.floorDiv(ms, 86400000L);
+        return 7 - (int) ((day + 3) % 7);
+    }
+
+    public boolean claimWeekly(int i, GameView gv) {
+        if (!weeklyReady(i)) return false;
+        Daily q = weeklies().get(i);
+        db.setKv("weekly_done_" + i, 1);
+        gv.player.addGold(q.gold);
+        if (q.item != null) gv.player.addItem(q.item, q.qty);
+        ui.showMessage("🗓 SEMANAL: " + q.title + "  " + q.rewardText());
+        SoundManager.play("levelup");
+        readyDaily = Math.max(0, readyDaily - 1);
+        gv.activity.saveCurrentGame();
+        return true;
+    }
+
+    public boolean claimWeeklyBonus(GameView gv) {
+        if (!weeklyBonusReady()) return false;
+        db.setKv("weekly_bonus", 1);
+        gv.player.addGems(5);
+        gv.player.addItem("Gema de Boost", 2);
+        gv.player.addGold(Economy.scale(3000, Economy.REWARD));
+        ui.showMessage("🏆 BAÚ SEMANAL: 💎 5 gemas + 2x Gema de Boost + 🪙 " + Economy.scale(3000, Economy.REWARD));
+        readyDaily = Math.max(0, readyDaily - 1);
+        gv.activity.saveCurrentGame();
+        return true;
+    }
+
     private long lastDaily = 0;
     private void checkDailies(GameView gv) {
         long now = System.currentTimeMillis();
@@ -342,6 +427,16 @@ public class MissionManager {
         if (bonusReady()) {
             ready++;
             if (notified.add("db_" + dayNum())) ui.showMessage("🎁 Todas as diárias! Reivindique o bônus.");
+        }
+        List<Daily> ws = weeklies();
+        for (int i = 0; i < ws.size(); i++) {
+            if (weeklyDone(i) || weeklyProgress(ws.get(i)) < ws.get(i).target) continue;
+            ready++;
+            if (notified.add("w_" + weekNum() + "_" + i)) ui.showMessage("🗓 SEMANAL PRONTA: " + ws.get(i).title + " — reivindique!");
+        }
+        if (weeklyBonusReady()) {
+            ready++;
+            if (notified.add("wb_" + weekNum())) ui.showMessage("🏆 Todas as semanais! Reivindique o baú semanal.");
         }
         readyDaily = ready;
     }
@@ -382,6 +477,8 @@ public class MissionManager {
         int n = 0;
         for (int i = 0; i < 3; i++) if (claimDaily(i, gv)) n++;
         if (claimDailyBonus(gv)) n++;
+        for (int i = 0; i < 3; i++) if (claimWeekly(i, gv)) n++;
+        if (claimWeeklyBonus(gv)) n++;
         return n;
     }
 
