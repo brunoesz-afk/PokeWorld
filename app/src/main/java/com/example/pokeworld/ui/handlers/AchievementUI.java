@@ -20,7 +20,7 @@ public class AchievementUI extends BaseUI {
     public List<RectF> filterRects = new ArrayList<>();
     public int filter = 0;
     public float scroll = 0, maxScroll = 0;
-    public final RectF claimAllBtn = new RectF();
+    public final RectF claimAllBtn = new RectF(), titlesBtn = new RectF();
     public final List<RectF> claimRects = new ArrayList<>();
     public final List<AchievementManager.Def> claimDefs = new ArrayList<>();
 
@@ -41,9 +41,11 @@ public class AchievementUI extends BaseUI {
             chip(canvas, r, FILTERS[i], filter == i, C_ACCENT);
             fx += fw + 8;
         }
-        RectF pb = new RectF(fx + 16, 130, ready > 0 ? w - 30 - 340 : w - 30, 148);
+        titlesBtn.set(w - 30 - 190, 118, w - 30, 160);
+        pillButton(canvas, titlesBtn, "🎖️ TÍTULOS", C_ACCENT, 22);
+        RectF pb = new RectF(fx + 16, 130, ready > 0 ? titlesBtn.left - 12 - 320 - 16 : titlesBtn.left - 16, 148);
         if (ready > 0) {
-            claimAllBtn.set(w - 30 - 320, 118, w - 30, 160);
+            claimAllBtn.set(titlesBtn.left - 12 - 320, 118, titlesBtn.left - 12, 160);
             pillButton(canvas, claimAllBtn, "🎁 REIVINDICAR TUDO (" + ready + ")", C_GOOD, 22);
         }
         bar(canvas, pb, m.unlockedCount() / (float) total, C_ACCENT);

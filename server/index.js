@@ -397,7 +397,7 @@ io.on("connection", (socket) => {
 
     // Só campos de movimento/aparência: o cliente não pode trocar id, nome nem código.
     const MOVE_FIELDS = ["mapName", "x", "y", "direction", "frameIndex", "skinColor", "isMounted",
-        "petSpecies", "petX", "petY", "petDirection", "petFrameIndex", "isShiny"];
+        "petSpecies", "petX", "petY", "petDirection", "petFrameIndex", "isShiny", "title"];
     socket.on("move", (data) => {
         if (!players[socket.id] || !data) return;
         for (const f of MOVE_FIELDS) if (data[f] !== undefined) players[socket.id][f] = data[f];

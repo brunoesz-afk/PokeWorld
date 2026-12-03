@@ -78,6 +78,7 @@ public class InputHandler {
         };
         handlers.put(UIManager.UIState.BESTIARY, new BestiaryInput());
         handlers.put(UIManager.UIState.ACHIEVEMENTS, new AchievementInput());
+        handlers.put(UIManager.UIState.TITLES, new TitleInput());
         handlers.put(UIManager.UIState.VICTORY, exploreFallback);
     }
 

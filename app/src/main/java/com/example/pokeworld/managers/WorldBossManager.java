@@ -88,7 +88,7 @@ public class WorldBossManager {
             boolean sent = MultiplayerManager.getInstance().emitAck("bossClaim", new JSONObject().put("week", week), args -> {
                 JSONObject res = args.length > 0 && args[0] instanceof JSONObject ? (JSONObject) args[0] : null;
                 if (res != null && res.optBoolean("ok")) {
-                    goldDelta.addAndGet(res.optInt("gold")); gemDelta.addAndGet(res.optInt("gems")); boostDelta.addAndGet(res.optInt("boost"));
+                    TitleManager.noteBossClaim(res.optInt("rank")); goldDelta.addAndGet(res.optInt("gold")); gemDelta.addAndGet(res.optInt("gems")); boostDelta.addAndGet(res.optInt("boost"));
                     FriendManager.getInstance().notice("🏆 Prêmio do chefe mundial (#" + res.optInt("rank") + "): 🪙 " + res.optInt("gold") + "  💎 " + res.optInt("gems") + (res.optInt("boost") > 0 ? "  +" + res.optInt("boost") + " Gema de Boost" : ""));
                     refresh();
                 } else FriendManager.getInstance().notice(res != null ? res.optString("error", "Não foi possível resgatar.") : "Sem resposta do servidor.");

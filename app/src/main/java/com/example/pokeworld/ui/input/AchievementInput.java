@@ -16,6 +16,7 @@ public class AchievementInput extends TapScrollInput {
         AchievementUI ui = (AchievementUI) gv.ui.getHandler(UIManager.UIState.ACHIEVEMENTS);
         if (ui == null) return false;
         if (ui.exitBtn.contains(x, y)) { gv.ui.state = UIManager.UIState.EXPLORING; return true; }
+        if (ui.titlesBtn.contains(x, y)) { gv.ui.state = UIManager.UIState.TITLES; return true; }
         if (!ui.claimAllBtn.isEmpty() && ui.claimAllBtn.contains(x, y)) { gv.achievements.claimAll(gv); return true; }
         if (ui.listArea.contains(x, y)) {
             for (int i = 0; i < ui.claimRects.size(); i++) {

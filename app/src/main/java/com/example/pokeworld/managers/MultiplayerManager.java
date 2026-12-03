@@ -226,6 +226,7 @@ public class MultiplayerManager {
             rp.petDirection = data.optInt("petDirection", 0);
             rp.petFrameIndex = data.optInt("petFrameIndex", 1);
             rp.isShiny = data.optBoolean("isShiny", false);
+            rp.title = data.optInt("title", 0);
         } catch (JSONException e) {
             Log.e("MultiplayerManager", "Erro ao processar dados do jogador: " + e.getMessage());
         }
@@ -255,6 +256,7 @@ public class MultiplayerManager {
             data.put("petDirection", petDirection);
             data.put("petFrameIndex", petFrameIndex);
             data.put("isShiny", isShiny);
+            data.put("title", TitleManager.activeId());
 
             socket.emit("move", data);
         } catch (JSONException e) {

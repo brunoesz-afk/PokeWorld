@@ -107,6 +107,7 @@ public class GameView {
         this.arena = new ArenaManager(this);
         this.bestiary = new BestiaryManager(activity.dbHelper);
         this.achievements = new AchievementManager(ui, activity.dbHelper);
+        com.example.pokeworld.managers.TitleManager.getInstance().bind(activity.dbHelper, ui);
         this.summon = new SummonManager(this);
         this.events = new RandomEventManager(this);
         this.bossRush = new BossRushManager(this);
@@ -245,6 +246,7 @@ public class GameView {
             farming.update();
             tower.update();
             achievements.check(this);
+            com.example.pokeworld.managers.TitleManager.getInstance().tick(this);
             missions.check(this);
             tips.update();
             com.example.pokeworld.managers.PartyManager.updateFaint(this);

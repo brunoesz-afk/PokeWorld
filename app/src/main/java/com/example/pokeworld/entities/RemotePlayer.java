@@ -15,6 +15,7 @@ public class RemotePlayer {
     public String id;
     public String name = "Treinador";
     public String mapName = "CITY";
+    public int title = 0;      // título equipado (id em TitleManager)
     public String code = "";   // código de amigo (vazio se o jogador está anônimo)
 
     // Posição e animação do Treinador
@@ -141,5 +142,11 @@ public class RemotePlayer {
         if (friend) namePaint.setColor(Color.rgb(120, 235, 150));
         canvas.drawText(label, textX, textY, namePaint);
         namePaint.setColor(old);
+        String tt = trainer ? com.example.pokeworld.managers.TitleManager.nameOf(title) : "";
+        if (!tt.isEmpty()) {
+            float os = namePaint.getTextSize(); namePaint.setTextSize(15f); namePaint.setColor(Color.rgb(255, 215, 90));
+            canvas.drawText(tt, textX, textY - 30f, namePaint);
+            namePaint.setTextSize(os); namePaint.setColor(old);
+        }
     }
 }
