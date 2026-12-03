@@ -168,6 +168,11 @@ public class GameView {
     public void update() {
         ui.updateFade();
 
+        // Guilda: abates da meta diária, atualização periódica e ajustes de ouro (doações, prêmios)
+        com.example.pokeworld.managers.GuildManager.getInstance().tick();
+        int guildGold = com.example.pokeworld.managers.GuildManager.getInstance().pollGold();
+        if (guildGold != 0 && player != null) player.addGold(guildGold);
+
         // XP compartilhado: colegas do grupo derrotaram um Pokémon perto de você
         int sharedXp = com.example.pokeworld.managers.GroupManager.getInstance().pollSharedXp();
         if (sharedXp > 0 && companion != null && player != null) {
@@ -232,7 +237,8 @@ public class GameView {
             lastPlayerX = player.getPositionX();
             lastPlayerY = player.getPositionY();
 
-            companion.update(player, world.enemies, effects, particles, world, weather.getCurrentType());
+            if (com.example.pokeworld.managers.PartyManager.teamDown) companion.setPosition(player.getPositionX(), player.getPositionY());
+            else companion.update(player, world.enemies, effects, particles, world, weather.getCurrentType());
             world.update(player, companion, this);
             aincrad.update();
             farming.update();

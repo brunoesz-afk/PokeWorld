@@ -127,7 +127,7 @@ public class Enemy {
         if (System.currentTimeMillis() < skillCastEndTime) { updateDirection(dx, dy); updateAnimation(); return; }   // lançando a habilidade: encara o alvo
 
         long now = System.currentTimeMillis();
-        boolean aggro = isSelected || now < aggroUntil;
+        boolean aggro = isSelected || now < aggroUntil || (companion.standIn != null && dist < 450);   // sem Pokémon fora: vai atrás do treinador
         if (aggro && dist > 1100 && !isSelected) aggroUntil = 0;           // alvo longe demais: desiste
 
         if (dist < radius + 60) {

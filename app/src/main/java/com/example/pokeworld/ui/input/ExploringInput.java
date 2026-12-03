@@ -117,6 +117,14 @@ public class ExploringInput implements InputExtension {
         }
         
         if (ui.quickHealBtn.contains(x, y)) {
+            if (com.example.pokeworld.managers.PartyManager.teamDown) {
+                if (!gv.player.getInventory().containsKey("Poção")) { gv.ui.showMessage("Sem Poção! Fuja para a cidade antes que te derrubem."); return true; }
+                gv.player.useItem("Poção");
+                com.example.pokeworld.managers.PartyManager.reviveWithPotion(gv);
+                com.example.pokeworld.managers.SoundManager.play("heal");
+                gv.ui.showMessage("🧪 " + gv.companion.getSpecies() + " reviveu!");
+                return true;
+            }
             if (gv.companion.getHp() >= gv.companion.getMaxHp()) { gv.ui.showMessage("❤️ O companheiro já está com a vida cheia."); return true; }
             if (gv.player.getInventory().containsKey("Poção")) {
                 gv.player.useItem("Poção");
@@ -186,6 +194,7 @@ public class ExploringInput implements InputExtension {
             return true;
         }
         if (ui.friendsBtn.contains(x, y)) { gv.ui.state = UIManager.UIState.FRIENDS; return true; }
+        if (ui.guildBtn.contains(x, y)) { gv.ui.state = UIManager.UIState.GUILD; com.example.pokeworld.managers.GuildManager.getInstance().refresh(); return true; }
         if (ui.teleportBtn.contains(x, y)) {
             if (gv.tutorial != null && gv.tutorial.getCurrentState() == com.example.pokeworld.managers.TutorialManager.State.CLICK_COMPASS_TUTORIAL) {
                 gv.tutorial.onCompassClicked();

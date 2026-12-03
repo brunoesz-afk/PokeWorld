@@ -18,6 +18,8 @@ public final class PartyManager {
     // ---- vida de cada Pokémon do time (o ativo vive no Companion; os outros ficam guardados aqui e no banco) ----
     private static final java.util.Map<String, Integer> hpCache = new java.util.HashMap<>();
     private static boolean faintHandled = false;
+    /** Time inteiro desmaiado em campo: nenhum Pokémon fora, os inimigos atacam o jogador. */
+    public static boolean teamDown = false;
 
     private static String hpKey(String species) { return "hp_" + species.toLowerCase(); }
 
@@ -100,6 +102,8 @@ public final class PartyManager {
     public static void healAll(GameView gv) {
         for (CapturedCreature c : gv.player.getCreatureCollection()) storeHp(gv, c.name, -1);
         gv.companion.healFull();
+        gv.companion.standIn = null;
+        teamDown = false;
         faintHandled = false;
     }
 
@@ -116,7 +120,13 @@ public final class PartyManager {
     public static void updateFaint(GameView gv) {
         Companion comp = gv.companion;
         if (comp == null || gv.player == null) return;
-        if (comp.getHp() > 0) { faintHandled = false; return; }
+        if (comp.getHp() > 0) { faintHandled = false; if (teamDown) { teamDown = false; comp.standIn = null; } return; }
+        if (teamDown) {                                              // sem Pokémon fora: o treinador apanha no lugar
+            comp.standIn = gv.player;
+            comp.setPosition(gv.player.getPositionX(), gv.player.getPositionY());
+            if (gv.player.getHp() <= 0) playerDied(gv);
+            return;
+        }
         if (faintHandled) return;
         if (gv.tutorial != null && gv.tutorial.isTutorialActive()) { comp.healFull(); return; }   // no tutorial ninguém desmaia de verdade
         faintHandled = true;
@@ -147,9 +157,38 @@ public final class PartyManager {
             gv.ui.showMessage("⚠️ Todo o time desmaiou! Use uma Poção ou descanse na base.");
             return;
         }
+        if (gv.world.tileMap.getMapName().equals("CITY")) {          // na cidade ninguém ataca: a Enfermeira cura na hora
+            healAll(gv);
+            gv.ui.showMessage("🏥 Todo o time desmaiou! A Enfermeira Joy cuidou de todos no Centro de Cura.");
+            return;
+        }
+        teamDown = true;                                             // fica em campo, sem Pokémon: agora os inimigos miram em VOCÊ
+        comp.standIn = gv.player;
+        gv.ui.showMessage("⚠️ Todo o time desmaiou! Fuja ou use uma Poção para reanimar o companheiro!");
+    }
+
+    /** O treinador caiu: Centro de Cura, tudo curado, volta para a cidade. */
+    private static void playerDied(GameView gv) {
+        teamDown = false;
+        gv.companion.standIn = null;
         healAll(gv);
-        gv.ui.showMessage("🏥 Todo o time desmaiou! A Enfermeira Joy cuidou de todos no Centro de Cura.");
+        gv.player.reviveFull();
+        SoundManager.play("faint");
+        VibrationManager.tap(300);
+        gv.ui.showMessage("💀 Você desmaiou! A Enfermeira Joy cuidou de você e do time no Centro de Cura.");
         gv.world.loadMap("CITY", gv.player, gv.companion, "CENTER");
+    }
+
+    /** Poção com o time caído: reanima o companheiro com 35% da vida e ele volta para a luta. */
+    public static boolean reviveWithPotion(GameView gv) {
+        if (!teamDown) return false;
+        Companion c = gv.companion;
+        c.standIn = null;
+        c.setHp(Math.max(1, Math.round(c.getMaxHp() * 0.35f)));
+        storeHp(gv, c.getSpecies(), c.getHp());
+        teamDown = false; faintHandled = false;
+        gv.particles.addExplosion(c.getPositionX(), c.getPositionY(), android.graphics.Color.WHITE, 40);
+        return true;
     }
 
     public static void saveActive(GameView gv) {

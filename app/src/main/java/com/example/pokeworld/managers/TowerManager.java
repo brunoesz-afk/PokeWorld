@@ -13,6 +13,9 @@ public class TowerManager {
     private boolean waveActive = false;
     private boolean waitingForNpcAdvance = false;
     private boolean endless = false;   // modo infinito: andares 21, 22, 23... sem fim
+    private boolean coop = false;      // Torre cooperativa: o grupo anda junto e as ondas só avançam quando todos terminam
+    private int coopSize = 1;
+    private long lastAdvanceEmit = 0;
 
     public TowerManager(GameView gv) {
         this.gv = gv;
@@ -33,10 +36,25 @@ public class TowerManager {
     public int getEndlessBest() { return Math.max(MAX_FLOOR, gv.activity.dbHelper.getKv("tower_endless_best", MAX_FLOOR)); }
     public boolean isEndlessUnlocked() { return getHighestCleared() >= MAX_FLOOR; }
 
+    public boolean isCoop() { return coop; }
+    public int getCoopSize() { return coopSize; }
+
+    private void leaveCoop(boolean tellServer) {
+        if (!coop) return;
+        coop = false; coopSize = 1;
+        if (tellServer) GroupManager.getInstance().towerLeave();
+    }
+
+    /** Solo: sai de uma run cooperativa, se houver, e começa o andar sozinho. */
     public void startTowerAtFloor(int floor) {
+        leaveCoop(true);
+        beginFloor(floor, 1);
+    }
+
+    private void beginFloor(int floor, int wave) {
         endless = floor > MAX_FLOOR;
         towerFloor = floor;
-        currentWave = 1;
+        currentWave = wave;
         waveActive = false;
         waitingForNpcAdvance = false;
         
@@ -47,71 +65,128 @@ public class TowerManager {
         }
 
         gv.world.loadMap("TOWER", gv.player, gv.companion, "CENTER");
-        gv.ui.showMessage("🏰 TORRE - ANDAR " + towerFloor + " (Onda 1/" + TOTAL_WAVES + ")");
+        gv.ui.showMessage((coop ? "👥 TORRE EM GRUPO" : "🏰 TORRE") + " - ANDAR " + towerFloor + " (Onda " + currentWave + "/" + TOTAL_WAVES + ")");
         spawnWave();
     }
 
+    // ---- cooperativa: eventos vindos do servidor (GroupManager) ----
+    private void pollCoop() {
+        Object[] ev;
+        GroupManager gm = GroupManager.getInstance();
+        while ((ev = gm.pollTowerEvent()) != null) {
+            String name = (String) ev[0];
+            org.json.JSONObject d = (org.json.JSONObject) ev[1];
+            switch (name) {
+                case "towerEnter":
+                    coop = true; coopSize = Math.max(1, d.optInt("size", 1));
+                    beginFloor(Math.max(1, d.optInt("floor", 1)), Math.max(1, Math.min(TOTAL_WAVES, d.optInt("wave", 1))));
+                    break;
+                case "towerRun": if (coop) coopSize = Math.max(1, d.optInt("size", 1)); break;
+                case "towerWave":
+                    if (!coop) break;
+                    currentWave = d.optInt("wave", currentWave + 1);
+                    waveActive = false;
+                    gv.ui.showMessage("⚡ ONDA " + currentWave + " / " + TOTAL_WAVES + " — o grupo está pronto!");
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::spawnWave, 1200);
+                    break;
+                case "towerFloorDone": if (coop) finishFloor(); break;
+                case "towerFloorStart": if (coop) { coopSize = Math.max(1, d.optInt("size", coopSize)); enterNextFloor(d.optInt("floor", towerFloor + 1)); } break;
+                case "towerKick": leaveCoop(false); gv.ui.showMessage("🗼 Você saiu da Torre em grupo."); break;
+                default: break;
+            }
+        }
+        if (coop && !gm.inGroup()) { leaveCoop(false); gv.ui.showMessage("🗼 O grupo acabou: a Torre em grupo terminou."); }
+        else if (coop && !gv.world.tileMap.getMapName().equals("TOWER")) leaveCoop(true);   // saiu da torre (morreu, teleportou, voltou à cidade)
+    }
+
     public void update() {
+        pollCoop();
         if (gv.world.tileMap.getMapName().equals("TOWER")) {
             if (waveActive && gv.world.enemies.isEmpty()) {
                 waveActive = false;
+                if (coop) {                                        // espera os colegas: o servidor libera a próxima onda
+                    gv.ui.showMessage("⏳ Onda " + currentWave + " concluída! Aguardando o grupo...");
+                    GroupManager.getInstance().towerDone(currentWave);
+                    return;
+                }
 
                 if (currentWave < TOTAL_WAVES) {
                     currentWave++;
                     gv.ui.showMessage("⚡ ONDA " + currentWave + " / " + TOTAL_WAVES + " INICIANDO!");
                     new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::spawnWave, 1500);
                 } else {
-                    int goldReward = (int) Math.round(rewardGold(towerFloor) * Economy.REWARD * (1.0 + EventCalendar.towerGoldBonus()));
-                    gv.player.addGold(goldReward);
-                    String item = rewardItem(towerFloor);
-                    int amount = rewardItemAmount(towerFloor);
-                    gv.player.addItem(item, amount);
-                    int gemsB = rewardBoostGems(towerFloor);
-                    if (gemsB > 0) gv.player.addItem("Gema de Boost", gemsB);
-                    if (towerFloor <= MAX_FLOOR) markCleared(towerFloor);
-                    else if (towerFloor > getEndlessBest()) {
-                        gv.activity.dbHelper.setKv("tower_endless_best", towerFloor);
-                        gv.ui.showMessage("🏅 NOVO RECORDE NO MODO INFINITO: andar " + towerFloor + "!");
-                    }
-                    gv.missions.count(MissionManager.Metric.TOWER_RUNS);
-                    gv.ui.showMessage("🎉 ANDAR " + towerFloor + " CONCLUÍDO! +" + goldReward + "🪙  +" + amount + " " + item + (gemsB > 0 ? "  +" + gemsB + " 💎 Gema de Boost" : ""));
-                    waitingForNpcAdvance = true;
-                    
-                    double midX = gv.player.getPositionX();
-                    double midY = Math.max(160, gv.player.getPositionY() - 260);
-                    
-                    // O Mestre fica ao lado e o portal um pouco acima: o jogador precisa andar até ele
-                    // (antes o portal nascia dentro do raio de coleta e era pego na hora).
-                    gv.world.npcs.add(new NPC("Mestre da Torre", "Parabéns! Entre no portal ou fale comigo para o Andar " + (towerFloor + 1), midX + 110, midY + 40, NPC.Type.GUARD));
-                    
-                    Loot portalLoot = new Loot("aincrad_portal", midX - 60, midY, Loot.Type.ITEM);
-                    portalLoot.setRadius(55);
-                    gv.world.loots.add(portalLoot);
-                    gv.activity.saveCurrentGame();
+                    finishFloor();
                 }
             }
         }
     }
 
-    public void advanceFloor() {
-        if (waitingForNpcAdvance && (towerFloor < MAX_FLOOR || endless)) {
-            towerFloor++;
-            currentWave = 1;
-            waitingForNpcAdvance = false;
-            
-            if (gv.world != null) {
-                gv.world.enemies.clear();
-                gv.world.loots.clear();
-                gv.world.npcs.clear();
-            }
-
-            gv.world.loadMap("TOWER", gv.player, gv.companion, "CENTER");
-            gv.ui.showMessage("🏰 TORRE DE DESAFIO - ANDAR " + towerFloor + " (Onda 1/" + TOTAL_WAVES + ")");
-            if (towerFloor == 2) {
-                gv.ui.showMessage("🧪 DICA: Use o botão de Poção na esquerda caso precise curar seu Pokémon!");
-            }
-            spawnWave();
+    /** Última onda do andar concluída (sozinho, ou todo o grupo na Torre cooperativa). */
+    private void finishFloor() {
+        waveActive = false;
+        double coopMult = coop ? 1.0 + 0.25 * (coopSize - 1) : 1.0;     // bônus cooperativo: +25% de ouro por colega
+        int goldReward = (int) Math.round(rewardGold(towerFloor) * Economy.REWARD * (1.0 + EventCalendar.towerGoldBonus()) * coopMult);
+        gv.player.addGold(goldReward);
+        String item = rewardItem(towerFloor);
+        int amount = rewardItemAmount(towerFloor);
+        gv.player.addItem(item, amount);
+        int gemsB = rewardBoostGems(towerFloor);
+        if (gemsB > 0) gv.player.addItem("Gema de Boost", gemsB);
+        if (towerFloor <= MAX_FLOOR) { if (!coop || towerFloor <= getMaxUnlockedFloor()) markCleared(towerFloor); }
+        else if (towerFloor > getEndlessBest()) {
+            gv.activity.dbHelper.setKv("tower_endless_best", towerFloor);
+            gv.ui.showMessage("🏅 NOVO RECORDE NO MODO INFINITO: andar " + towerFloor + "!");
         }
+        gv.missions.count(MissionManager.Metric.TOWER_RUNS);
+        gv.ui.showMessage("🎉 ANDAR " + towerFloor + " CONCLUÍDO! +" + goldReward + "🪙  +" + amount + " " + item + (gemsB > 0 ? "  +" + gemsB + " 💎 Gema de Boost" : ""));
+        waitingForNpcAdvance = true;
+        
+        double midX = gv.player.getPositionX();
+        double midY = Math.max(160, gv.player.getPositionY() - 260);
+        
+        // O Mestre fica ao lado e o portal um pouco acima: o jogador precisa andar até ele
+        // (antes o portal nascia dentro do raio de coleta e era pego na hora).
+        gv.world.npcs.add(new NPC("Mestre da Torre", "Parabéns! Entre no portal ou fale comigo para o Andar " + (towerFloor + 1), midX + 110, midY + 40, NPC.Type.GUARD));
+        
+        Loot portalLoot = new Loot("aincrad_portal", midX - 60, midY, Loot.Type.ITEM);
+        portalLoot.setRadius(55);
+        gv.world.loots.add(portalLoot);
+        gv.activity.saveCurrentGame();
+        if (coop && coopSize > 1) gv.ui.showMessage("👥 Bônus cooperativo: +" + (25 * (coopSize - 1)) + "% de ouro!");
+    }
+
+    public void advanceFloor() {
+        if (!(waitingForNpcAdvance && (towerFloor < MAX_FLOOR || endless))) return;
+        if (coop) {                                               // em grupo, o portal de qualquer um leva todos (o servidor confirma)
+            long now = System.currentTimeMillis();
+            if (now - lastAdvanceEmit > 2500) {
+                lastAdvanceEmit = now;
+                gv.ui.showMessage("🌀 Abrindo o portal para o grupo...");
+                GroupManager.getInstance().towerAdvance(towerFloor);
+            }
+            return;
+        }
+        enterNextFloor(towerFloor + 1);
+    }
+
+    private void enterNextFloor(int floor) {
+        towerFloor = floor;
+        currentWave = 1;
+        waitingForNpcAdvance = false;
+        endless = floor > MAX_FLOOR;
+
+        if (gv.world != null) {
+            gv.world.enemies.clear();
+            gv.world.loots.clear();
+            gv.world.npcs.clear();
+        }
+
+        gv.world.loadMap("TOWER", gv.player, gv.companion, "CENTER");
+        gv.ui.showMessage((coop ? "👥 TORRE EM GRUPO" : "🏰 TORRE DE DESAFIO") + " - ANDAR " + towerFloor + " (Onda 1/" + TOTAL_WAVES + ")");
+        if (towerFloor == 2 && !coop) {
+            gv.ui.showMessage("🧪 DICA: Use o botão de Poção na esquerda caso precise curar seu Pokémon!");
+        }
+        spawnWave();
     }
 
     private void spawnWave() {
@@ -124,6 +199,7 @@ public class TowerManager {
                 : new String[]{"Rattata", "Pidgey", "Zubat", "Caterpie", "Ekans", "Oddish", "Pikachu", "Charmander"};
         int count = (towerFloor == 1 && currentWave == 1) ? 3 : 2 + currentWave;
         if (towerFloor > MAX_FLOOR) count = Math.min(9, count + (towerFloor - MAX_FLOOR) / 4);   // mais inimigos conforme sobe
+        if (coop && coopSize > 1) count = Math.min(14, (int) Math.ceil(count * (1.0 + 0.6 * (coopSize - 1))));   // em grupo vem mais inimigo
         int baseLevel = towerFloor * 2 + currentWave;
         int color = Color.rgb(150, 50, 200);
 

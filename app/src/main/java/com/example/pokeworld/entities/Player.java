@@ -373,6 +373,8 @@ public class Player {
     public float getStamina() { return stamina; }
     public float getMaxStamina() { return maxStamina * (1f + (float) TalentTree.bonus(this, "Folego")); }
     public int getHp() { return hp; }
+    public void reviveFull() { hp = maxHp; }
+    public void healPercent(float f) { hp = Math.min(maxHp, hp + Math.max(1, Math.round(maxHp * f))); }
     public int getMaxHp() { return maxHp; }
     public int getTalentPoints() { return talentPoints; }
     public Map<String, Integer> getTalents() { return talents; }

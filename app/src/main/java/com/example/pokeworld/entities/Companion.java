@@ -127,7 +127,11 @@ public class Companion {
         return 0;
     }
 
+    /** Quando o time todo desmaiou: quem toma o golpe é o próprio treinador (os inimigos miram nesta posição). */
+    public Player standIn = null;
+
     public void takeDamage(int amount) {
+        if (standIn != null) { standIn.takeDamage(amount); return; }
         status.wake();
         if (hasShield && System.currentTimeMillis() < shieldEndTime) return;
         if (friendship >= 50 && Math.random() < 0.1) return;

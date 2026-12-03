@@ -81,6 +81,16 @@ public class MultiplayerManager {
                     FriendManager.getInstance().notice("👥 " + n + " recusou o convite para o grupo.");
                 });
 
+                // torre cooperativa (ver TowerManager) e guilda (ver GuildManager)
+                socket.on("towerCoopInvite", args -> { if (args.length > 0 && args[0] instanceof JSONObject) GroupManager.getInstance().onTowerInvite((JSONObject) args[0]); });
+                for (String ev : new String[]{"towerRun", "towerWave", "towerFloorDone", "towerFloorStart", "towerKick"}) {
+                    final String name = ev;
+                    socket.on(name, args -> GroupManager.getInstance().onTowerEvent(name, args.length > 0 && args[0] instanceof JSONObject ? (JSONObject) args[0] : new JSONObject()));
+                }
+                socket.on("guildUpdate", args -> { if (args.length > 0 && args[0] instanceof JSONObject) GuildManager.getInstance().onUpdate((JSONObject) args[0]); });
+                socket.on("guildInvite", args -> { if (args.length > 0 && args[0] instanceof JSONObject) GuildManager.getInstance().onInvite((JSONObject) args[0]); });
+                socket.on("guildChat", args -> { if (args.length > 0 && args[0] instanceof JSONObject) GuildManager.getInstance().onChat((JSONObject) args[0]); });
+
                 socket.on("identityRejected", args ->
                         FriendManager.getInstance().notice("⚠ O servidor recusou o seu código de amigo (em uso por outro aparelho)."));
 

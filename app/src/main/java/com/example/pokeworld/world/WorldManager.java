@@ -544,7 +544,9 @@ public class WorldManager {
                 continue;
             }
             if (!e.isAlive()) {
-                int xp = (int) (((e.level * 20) + (e.isBoss ? 200 : 0)) * com.example.pokeworld.entities.Progression.expFactor(c.getLevel(), e.level));
+                int xp = (int) (((e.level * 20) + (e.isBoss ? 200 : 0)) * com.example.pokeworld.entities.Progression.expFactor(c.getLevel(), e.level)
+                        * (1.0 + com.example.pokeworld.managers.GuildManager.getInstance().xpBonus()));   // bônus da guilda: +2% por nível
+                com.example.pokeworld.managers.GuildManager.getInstance().onKill();
                 c.gainExp(xp); if (gv.player.gainExp(xp/2)) gv.ui.showMessage("🎊 NÍVEL UP!");
                 com.example.pokeworld.managers.GroupManager.getInstance().shareKillXp(xp);   // grupo: colegas próximos recebem parte do XP
                 Loot d = new Loot(e.name, e.positionX, e.positionY, Loot.Type.DEFEATED); d.setOwnerSpecies(e.name); d.setShiny(e.isShiny); d.setOwnerInfo(e.level, e.isBoss); d.setRadius(Math.max(65, e.radius * 1.5)); loots.add(d);
@@ -699,7 +701,7 @@ public class WorldManager {
         }
 
         if (inCity) crowd.draw(canvas, vl, vt, vr, vb);
-        p.draw(canvas, c); if (!p.isMounted() && roomOverlay == null) c.draw(canvas);
+        p.draw(canvas, c); if (!p.isMounted() && roomOverlay == null && !com.example.pokeworld.managers.PartyManager.teamDown) c.draw(canvas);
         if (base != null) {
             base.drawOverlay(canvas, nowMs, vl, vt, vr, vb);
             if (defense != null) defense.draw(canvas, nowMs);

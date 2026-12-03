@@ -9,43 +9,41 @@ public class CraftingInput implements InputExtension {
     @Override
     public boolean handle(float x, float y, GameView gv) {
         CraftingUI ui = (CraftingUI) gv.ui.getHandler(UIManager.UIState.CRAFTING);
-        if (ui.ballItem.contains(x, y)) {
-            tryCraftPokeballs(gv);
-            return true;
-        }
-        if (ui.mountFactoryBtn != null && ui.mountFactoryBtn.contains(x, y)) {
+        if (ui.exitBtn.contains(x, y)) { gv.ui.state = UIManager.UIState.EXPLORING; return true; }
+        if (!ui.buildBtn.isEmpty() && ui.buildBtn.contains(x, y)) {
             if (gv.world.base != null) gv.ui.state = UIManager.UIState.BUILD;
             return true;
         }
-        if (ui.axeUpgradeBtn.contains(x, y)) {
-            tryUpgradeTool("Machado", "Madeira", gv);
+        for (CraftingUI.Card c : ui.cards) {
+            if (!c.btn.contains(x, y)) continue;
+            if (!c.enabled) { gv.ui.showMessage("Faltam materiais para fabricar isso."); return true; }
+            switch (c.id) {
+                case "BALL": tryCraftPokeballs(gv); break;
+                case "POTION": tryCraftPotions(gv); break;
+                case "COOK": tryCook(gv); break;
+                case "STOVE": tryBuildStove(gv); break;
+                case "CAPE": tryCraftCape(gv); break;
+                case "AXE": tryUpgradeTool("Machado", "Madeira", gv); break;
+                case "PICK": tryUpgradeTool("Picareta", "Ferro", gv); break;
+                case "PAVE":
+                    gv.ui.placementBuildingName = "PISO_PEDRA";
+                    gv.ui.state = UIManager.UIState.PLACEMENT;
+                    gv.ui.showMessage("Clique no chão para pavimentar (2 Pedras)");
+                    break;
+            }
             return true;
         }
-        if (ui.pickaxeUpgradeBtn.contains(x, y)) {
-            tryUpgradeTool("Picareta", "Ferro", gv);
-            return true;
-        }
-        if (ui.stoveBtn.contains(x, y)) {
-            tryBuildStove(gv);
-            return true;
-        }
-        if (ui.cookBtn.contains(x, y)) {
-            tryCook(gv);
-            return true;
-        }
-        if (ui.thermalCapeBtn.contains(x, y)) {
-            tryCraftCape(gv);
-            return true;
-        }
-        if (ui.pavementBtn.contains(x, y)) {
-            gv.ui.placementBuildingName = "PISO_PEDRA";
-            gv.ui.state = UIManager.UIState.PLACEMENT;
-            gv.ui.showMessage("Clique no chão para pavimentar (2 Pedras)");
-            return true;
-        }
+        return true;   // toque fora dos botões não fecha mais (a saída é o botão SAIR)
+    }
 
-        gv.ui.state = UIManager.UIState.EXPLORING;
-        return true;
+    private void tryCraftPotions(GameView gv) {
+        if (gv.player.getInventory().getOrDefault("Fruta", 0) >= 4 && gv.player.getInventory().getOrDefault("Madeira", 0) >= 2) {
+            for (int i = 0; i < 4; i++) gv.player.useItem("Fruta");
+            for (int i = 0; i < 2; i++) gv.player.useItem("Madeira");
+            for (int i = 0; i < 3; i++) gv.player.addItem("Poção");
+            gv.ui.showMessage("🧪 3 POÇÕES FABRICADAS!");
+            gv.activity.saveCurrentGame();
+        } else gv.ui.showMessage("Recursos insuficientes (4 Fruta + 2 Madeira)");
     }
 
     private void tryCraftPokeballs(GameView gv) {

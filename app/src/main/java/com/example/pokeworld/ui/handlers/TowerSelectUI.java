@@ -17,6 +17,7 @@ public class TowerSelectUI extends BaseUI {
     public RectF endlessBtn = new RectF();
     public RectF exitBtn = new RectF();
     public RectF enterBtn = new RectF();
+    public RectF coopBtn = new RectF();
     public List<FloorCard> floorCards = new ArrayList<>();
     public int selectedFloor = 0;
 
@@ -100,6 +101,16 @@ public class TowerSelectUI extends BaseUI {
         if (TowerManager.rewardBoostGems(f) > 0)
             text(canvas, "💎 " + TowerManager.rewardBoostGems(f) + "x Gema de Boost", det.left + 24, y + 94, 22, Color.rgb(120, 200, 255), Paint.Align.LEFT, false);
 
+        // Torre cooperativa: o líder do grupo inicia, os colegas recebem o convite
+        com.example.pokeworld.managers.GroupManager gm = com.example.pokeworld.managers.GroupManager.getInstance();
+        coopBtn.set(det.left + 24, det.bottom - 224, det.right - 24, det.bottom - 168);
+        if (gm.inGroup()) {
+            boolean leader = gm.isLeader();
+            actionButton(canvas, coopBtn, leader ? "👥 ENTRAR EM GRUPO" : "👥 SÓ O LÍDER INICIA", leader && unlocked, Color.rgb(120, 200, 255));
+        } else {
+            text(canvas, "👥 Forme um grupo para a Torre cooperativa", cx, coopBtn.centerY() + 6, 16, C_MUTED, Paint.Align.CENTER, false);
+            coopBtn.setEmpty();
+        }
         endlessBtn.set(det.left + 24, det.bottom - 154, det.right - 24, det.bottom - 98);
         boolean eu = gv.tower.isEndlessUnlocked();
         actionButton(canvas, endlessBtn, eu ? "♾️ MODO INFINITO (recorde: andar " + gv.tower.getEndlessBest() + ")" : "♾️ INFINITO: conclua o andar 20", eu, Color.rgb(190, 120, 255));

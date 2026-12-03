@@ -27,6 +27,7 @@ public class ExploringUI extends BaseUI {
     public RectF runesBtn = new RectF();
     public RectF teleportBtn = new RectF();
     public RectF friendsBtn = new RectF();
+    public RectF guildBtn = new RectF();
     public final RewardBar rewardBar = new RewardBar();
     public final SocialHud social = new SocialHud();   // menu de jogadores, grupo e convites
     public RectF towerBtn = new RectF();
@@ -153,6 +154,7 @@ public class ExploringUI extends BaseUI {
         zoomOutBtn.set(minimapRect.right - 84 * k, minimapRect.bottom + 6 * k, minimapRect.right, minimapRect.bottom + 6 * k + 44 * k);
         // AMIGOS continua ao lado do minimapa, onde já estava
         friendsBtn.set(minimapRect.left - 8 * k - 100 * k, minimapRect.top + 150 * k, minimapRect.left - 8 * k, minimapRect.top + 150 * k + 84 * k);
+        guildBtn.set(friendsBtn.left - 8 * k - 100 * k, friendsBtn.top, friendsBtn.left - 8 * k, friendsBtn.bottom);
         
         interactBtn.set(w/2f - 150, h - 120, w/2f + 150, h - 40);
         captureBtn.set(w/2f - 150, h - 220, w/2f + 150, h - 140);
@@ -196,7 +198,7 @@ public class ExploringUI extends BaseUI {
         // Atalhos Rápidos
         drawIcon(canvas, quickHealBtn, "🧪");
         // pisca quando a vida está baixa e há poção: lembra da cura rápida
-        if (gv.companion.getHp() > 0 && gv.companion.getHp() < gv.companion.getMaxHp() * 0.4f && gv.player.getInventory().getOrDefault("Poção", 0) > 0) {
+        if ((com.example.pokeworld.managers.PartyManager.teamDown || (gv.companion.getHp() > 0 && gv.companion.getHp() < gv.companion.getMaxHp() * 0.4f)) && gv.player.getInventory().getOrDefault("Poção", 0) > 0) {
             float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 180.0);
             Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
             ring.setStyle(Paint.Style.STROKE); ring.setStrokeWidth(6);
@@ -318,6 +320,14 @@ public class ExploringUI extends BaseUI {
             canvas.drawCircle(friendsBtn.right - br * 0.3f, friendsBtn.top + br * 0.3f, br, paint);
             paint.setColor(Color.WHITE); paint.setTextSize(br * 1.2f); paint.setTextAlign(Paint.Align.CENTER);
             canvas.drawText(String.valueOf(Math.min(pend, 9)), friendsBtn.right - br * 0.3f, friendsBtn.top + br * 0.3f + br * 0.42f, paint);
+        }
+        drawIcon(canvas, guildBtn, "🛡");
+        paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE); paint.setTextSize(16 * uiScale(canvas.getWidth(), canvas.getHeight())); paint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText("GUILDA", guildBtn.centerX(), guildBtn.bottom + 18 * uiScale(canvas.getWidth(), canvas.getHeight()), paint);
+        if (com.example.pokeworld.managers.GuildManager.getInstance().pendingInvite() != null || com.example.pokeworld.managers.GuildManager.getInstance().unreadChat() > 0) {
+            float br = 11 * uiScale(canvas.getWidth(), canvas.getHeight());
+            paint.setColor(Color.rgb(220, 50, 50));
+            canvas.drawCircle(guildBtn.right - br * 0.3f, guildBtn.top + br * 0.3f, br, paint);
         }
         drawIcon(canvas, towerBtn, "🗼");
         

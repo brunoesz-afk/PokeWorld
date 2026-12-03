@@ -30,6 +30,55 @@ public class GroupManager {
     private int xpQueue = 0;
     private String xpFrom = "";
 
+    // ------------------------------------------------------------------ torre cooperativa
+    public static class TowerInvite { public String leaderName = "Líder"; public int floor = 1; public long at; }
+    private TowerInvite towerInvite;
+    private final java.util.concurrent.ConcurrentLinkedQueue<Object[]> towerQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    public synchronized TowerInvite pendingTowerInvite() {
+        if (towerInvite != null && System.currentTimeMillis() - towerInvite.at > 90_000) towerInvite = null;
+        return towerInvite;
+    }
+    public synchronized void dismissTowerInvite() { towerInvite = null; }
+
+    public synchronized void onTowerInvite(JSONObject d) {
+        if (d == null) return;
+        TowerInvite t = new TowerInvite();
+        t.leaderName = d.optString("leaderName", "Líder"); t.floor = Math.max(1, d.optInt("floor", 1)); t.at = System.currentTimeMillis();
+        towerInvite = t;
+        FriendManager.getInstance().notice("🗼 " + t.leaderName + " iniciou a Torre cooperativa (andar " + t.floor + ")!");
+    }
+
+    /** Eventos do servidor (onda, fim de andar...) são processados no laço do jogo, não na thread do socket. */
+    public void onTowerEvent(String name, JSONObject d) { towerQueue.add(new Object[]{name, d}); }
+    public Object[] pollTowerEvent() { return towerQueue.poll(); }
+
+    /** O líder inicia: o servidor avisa os colegas e o próprio líder entra assim que a resposta chega. */
+    public void startTower(int floor) {
+        try {
+            boolean sent = MultiplayerManager.getInstance().emitAck("partyTowerStart", new JSONObject().put("floor", floor), args -> {
+                JSONObject res = args.length > 0 && args[0] instanceof JSONObject ? (JSONObject) args[0] : null;
+                if (res != null && res.optBoolean("ok")) towerQueue.add(new Object[]{"towerEnter", res});
+                else FriendManager.getInstance().notice(res != null ? res.optString("error", "Não foi possível iniciar.") : "Sem resposta do servidor.");
+            });
+            if (!sent) FriendManager.getInstance().notice("Sem conexão com o servidor.");
+        } catch (Exception e) { FriendManager.getInstance().notice("Erro ao iniciar a Torre."); }
+    }
+
+    public void joinTower() {
+        synchronized (this) { towerInvite = null; }
+        boolean sent = MultiplayerManager.getInstance().emitAck("partyTowerJoin", new JSONObject(), args -> {
+            JSONObject res = args.length > 0 && args[0] instanceof JSONObject ? (JSONObject) args[0] : null;
+            if (res != null && res.optBoolean("ok")) towerQueue.add(new Object[]{"towerEnter", res});
+            else FriendManager.getInstance().notice(res != null ? res.optString("error", "Não foi possível entrar.") : "Sem resposta do servidor.");
+        });
+        if (!sent) FriendManager.getInstance().notice("Sem conexão com o servidor.");
+    }
+
+    public void towerDone(int wave) { try { MultiplayerManager.getInstance().emit("towerWaveDone", new JSONObject().put("wave", wave)); } catch (Exception ignored) {} }
+    public void towerAdvance(int floor) { try { MultiplayerManager.getInstance().emit("towerAdvance", new JSONObject().put("floor", floor)); } catch (Exception ignored) {} }
+    public void towerLeave() { MultiplayerManager.getInstance().emit("towerLeave", new JSONObject()); }
+
     // ------------------------------------------------------------------ leitura (tela)
     public synchronized boolean inGroup() { return members.size() > 1; }
     public synchronized List<Member> getMembers() { return new ArrayList<>(members); }
@@ -140,5 +189,5 @@ public class GroupManager {
         xpFrom = d.optString("fromName", "colega");
     }
 
-    public synchronized void clear() { members.clear(); leader = ""; pending = null; xpQueue = 0; }
+    public synchronized void clear() { members.clear(); leader = ""; pending = null; xpQueue = 0; towerInvite = null; towerQueue.clear(); }
 }

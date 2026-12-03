@@ -15,6 +15,13 @@ public class TowerSelectInput implements InputExtension {
             return true;
         }
 
+        if (!ui.coopBtn.isEmpty() && ui.coopBtn.contains(x, y)) {
+            com.example.pokeworld.managers.GroupManager gm = com.example.pokeworld.managers.GroupManager.getInstance();
+            if (!gm.isLeader()) gv.ui.showMessage("Só o líder do grupo inicia a Torre cooperativa.");
+            else if (ui.selectedFloor > gv.tower.getMaxUnlockedFloor()) gv.ui.showMessage("🔒 Andar bloqueado! Complete os anteriores.");
+            else { gm.startTower(ui.selectedFloor); gv.ui.state = UIManager.UIState.EXPLORING; gv.ui.showMessage("🗼 Chamando o grupo..."); }
+            return true;
+        }
         if (!ui.endlessBtn.isEmpty() && ui.endlessBtn.contains(x, y)) {
             if (gv.tower.isEndlessUnlocked()) {
                 gv.tower.startEndless();

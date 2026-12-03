@@ -30,7 +30,7 @@ const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
 const CODE_RE = /^[A-Z0-9]{8}$/;
 const SECRET_RE = /^[A-Za-z0-9]{16,64}$/;
 
-let db = { accounts: {}, inbox: {}, reqs: {} };
+let db = { accounts: {}, inbox: {}, reqs: {}, guilds: {} };
 try {
     db = { ...db, ...JSON.parse(fs.readFileSync(DATA_FILE, "utf8")) };
 } catch (e) { /* primeiro uso */ }
@@ -101,6 +101,7 @@ function partyBroadcast(p) {
     for (const c of p.members) { const sid = online[c]; if (sid) io.to(sid).emit("partyUpdate", { party: partyPayload(p) }); }
 }
 function partyRemove(code) {
+    towerLeave(code);
     const id = partyOf[code];
     delete partyOf[code];
     const p = id && parties[id];
@@ -110,7 +111,7 @@ function partyRemove(code) {
     if (sid) io.to(sid).emit("partyUpdate", { party: null });
     if (p.members.length < 2) {                       // sozinho não é grupo
         for (const c of p.members) { delete partyOf[c]; const s2 = online[c]; if (s2) io.to(s2).emit("partyUpdate", { party: null }); }
-        delete parties[id];
+        delete parties[id]; delete towerRuns[id];
         return;
     }
     if (p.leader === code) p.leader = p.members[0];
@@ -123,7 +124,89 @@ setInterval(() => {
         if (now - partyOff[c] > PARTY_OFFLINE_MS) { delete partyOff[c]; if (partyOf[c]) partyRemove(c); }
     }
     for (const c of Object.keys(pInvites)) if (now - pInvites[c].at > INVITE_TTL) delete pInvites[c];
+    for (const c of Object.keys(gInvites)) if (now - gInvites[c].at > 120000) delete gInvites[c];
+    for (const pid of Object.keys(towerRuns)) {                 // alguém sumiu no meio da onda: depois de 90 s o grupo segue sem ele
+        const run = towerRuns[pid];
+        if (run.phase === "fight" && run.firstDoneAt && now - run.firstDoneAt > 90000) {
+            for (const c of [...run.members]) if (!run.done.has(c)) { run.members.delete(c); const sid = online[c]; if (sid) io.to(sid).emit("towerKick", {}); }
+            towerCheck(pid);
+        }
+    }
 }, 30000);
+
+
+// ---------------------------------------------------------------------------
+// TORRE COOPERATIVA: o líder do grupo inicia, os colegas entram; as ondas só avançam quando TODOS terminaram a atual.
+// Os inimigos continuam sendo calculados em cada aparelho; o servidor só sincroniza o ritmo (onda / fim de andar / próximo andar).
+// ---------------------------------------------------------------------------
+const towerRuns = {};     // id do grupo -> { floor, wave, members:Set, done:Set, phase, firstDoneAt }
+const TOWER_WAVES = 3;
+const towerEmit = (run, ev, payload) => { for (const c of run.members) { const sid = online[c]; if (sid) io.to(sid).emit(ev, payload); } };
+const towerState = (run) => ({ floor: run.floor, wave: run.wave, size: run.members.size, phase: run.phase });
+function towerCheck(pid) {
+    const run = towerRuns[pid];
+    if (!run || run.phase !== "fight") return;
+    if (run.members.size === 0) { delete towerRuns[pid]; return; }
+    for (const c of run.members) if (!run.done.has(c)) return;
+    run.done.clear(); run.firstDoneAt = 0;
+    if (run.wave < TOWER_WAVES) { run.wave++; towerEmit(run, "towerWave", { floor: run.floor, wave: run.wave }); }
+    else { run.phase = "cleared"; towerEmit(run, "towerFloorDone", { floor: run.floor, size: run.members.size }); }
+}
+function towerLeave(code) {
+    const pid = partyOf[code], run = pid && towerRuns[pid];
+    if (!run || !run.members.has(code)) return;
+    run.members.delete(code); run.done.delete(code);
+    if (run.members.size === 0) { delete towerRuns[pid]; return; }
+    towerEmit(run, "towerRun", towerState(run));
+    towerCheck(pid);
+}
+
+// ---------------------------------------------------------------------------
+// GUILDAS: persistentes (db.guilds). Cargos: leader > officer > member. Banco em ouro, nível (+2% de XP por nível),
+// mural, chat e meta diária de abates (premia todo mundo uma vez por dia).
+// ---------------------------------------------------------------------------
+const GUILD_NAME_RE = /^[\p{L}\p{N} ]{3,16}$/u;
+const GUILD_TAG_RE = /^[A-Z0-9]{2,4}$/;
+const GUILD_MAX_LEVEL = 10;
+const guildOf = {};       // código -> id da guilda
+const gInvites = {};      // código -> { id, at }
+for (const g of Object.values(db.guilds)) for (const c of Object.keys(g.members)) guildOf[c] = g.id;
+const guildMax = (g) => Math.min(50, 10 + 5 * (g.level - 1));
+const guildUpCost = (g) => 3000 * g.level;
+const todayKey = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);   // dia em horário de Brasília
+const guildGoal = (g) => 150 + 50 * Object.keys(g.members).length;
+function guildDaily(g) {
+    if (!g.daily || g.daily.day !== todayKey()) g.daily = { day: todayKey(), kills: 0, claimed: {} };
+    return g.daily;
+}
+function guildPayload(g, me) {
+    const d = guildDaily(g);
+    return {
+        id: g.id, name: g.name, tag: g.tag, leader: g.leader, open: !!g.open, motd: g.motd || "", level: g.level, bank: g.bank,
+        maxMembers: guildMax(g), upCost: g.level >= GUILD_MAX_LEVEL ? 0 : guildUpCost(g), myRole: (g.members[me] || {}).role || "member",
+        members: Object.entries(g.members).map(([c, m]) => ({ code: c, name: (db.accounts[c] || {}).name || "Treinador", role: m.role, contrib: m.contrib || 0, online: !!online[c] }))
+            .sort((a, b) => (roleRank(b.role) - roleRank(a.role)) || (b.contrib - a.contrib)),
+        daily: { kills: d.kills, goal: guildGoal(g), claimed: !!d.claimed[me], reward: 500 + 100 * g.level },
+    };
+}
+const roleRank = (r) => (r === "leader" ? 2 : r === "officer" ? 1 : 0);
+function guildBroadcast(g) {
+    for (const c of Object.keys(g.members)) { const sid = online[c]; if (sid) io.to(sid).emit("guildUpdate", { guild: guildPayload(g, c) }); }
+}
+function guildDrop(code) {            // tira o jogador da guilda (sair/expulsão); passa a liderança ou apaga a guilda vazia
+    const id = guildOf[code], g = id && db.guilds[id];
+    delete guildOf[code];
+    if (!g) return;
+    delete g.members[code];
+    const rest = Object.keys(g.members);
+    if (!rest.length) { delete db.guilds[id]; save(); return; }
+    if (g.leader === code) {
+        rest.sort((a, b) => roleRank(g.members[b].role) - roleRank(g.members[a].role) || (g.members[a].joined || 0) - (g.members[b].joined || 0));
+        g.leader = rest[0]; g.members[rest[0]].role = "leader";
+    }
+    save();
+    guildBroadcast(g);
+}
 
 const noop = () => {};
 const asFn = (cb) => (typeof cb === "function" ? cb : noop);
@@ -424,6 +507,216 @@ io.on("connection", (socket) => {
         }
     });
 
+
+    // --- TORRE COOPERATIVA ---
+    const allowN = (key, perMin) => {
+        const t = Date.now(), k = "rl_" + key, rec = (socket.data[k] || []).filter((x) => t - x < 60000);
+        if (rec.length >= perMin) { socket.data[k] = rec; return false; }
+        rec.push(t); socket.data[k] = rec; return true;
+    };
+    const myRun = (me) => { const pid = partyOf[me]; return pid && towerRuns[pid] ? { pid, run: towerRuns[pid] } : null; };
+    socket.on("partyTowerStart", (data, cb) => {
+        cb = asFn(cb);
+        const me = needCode(cb); if (!me) return;
+        const pid = partyOf[me], p = pid && parties[pid];
+        if (!p || p.members.length < 2) return cb({ ok: false, error: "Crie um grupo (2 ou mais) para a Torre cooperativa." });
+        if (p.leader !== me) return cb({ ok: false, error: "Só o líder do grupo inicia a Torre cooperativa." });
+        const floor = Math.max(1, Math.min(60, parseInt(data && data.floor, 10) || 1));
+        const run = { floor, wave: 1, members: new Set([me]), done: new Set(), phase: "fight", firstDoneAt: 0 };
+        towerRuns[pid] = run;
+        const name = (db.accounts[me] || {}).name || "Líder";
+        for (const c of p.members) { const sid = c !== me && online[c]; if (sid) io.to(sid).emit("towerCoopInvite", { floor, leaderCode: me, leaderName: name }); }
+        cb({ ok: true, ...towerState(run) });
+    });
+    socket.on("partyTowerJoin", (data, cb) => {
+        cb = asFn(cb);
+        const me = needCode(cb); if (!me) return;
+        const r = myRun(me);
+        if (!r) return cb({ ok: false, error: "A Torre do grupo já terminou." });
+        if (r.run.phase !== "fight") return cb({ ok: false, error: "Esse andar já foi concluído." });
+        r.run.members.add(me);
+        towerEmit(r.run, "towerRun", towerState(r.run));
+        cb({ ok: true, ...towerState(r.run) });
+    });
+    socket.on("towerWaveDone", (data) => {
+        const me = socket.data.code, r = me && myRun(me);
+        if (!r || r.run.phase !== "fight" || !r.run.members.has(me) || (parseInt(data && data.wave, 10) || 0) !== r.run.wave) return;
+        if (!r.run.done.size) r.run.firstDoneAt = Date.now();
+        r.run.done.add(me);
+        towerCheck(r.pid);
+    });
+    socket.on("towerAdvance", (data) => {
+        const me = socket.data.code, r = me && myRun(me);
+        if (!r || r.run.phase !== "cleared" || !r.run.members.has(me) || (parseInt(data && data.floor, 10) || 0) !== r.run.floor) return;
+        r.run.floor++; r.run.wave = 1; r.run.phase = "fight"; r.run.done.clear(); r.run.firstDoneAt = 0;
+        towerEmit(r.run, "towerFloorStart", towerState(r.run));
+    });
+    socket.on("towerLeave", () => { const me = socket.data.code; if (me) towerLeave(me); });
+
+    // --- GUILDA ---
+    const needGuild = (cb, perMin) => {
+        const me = socket.data.code;
+        if (!me || !db.accounts[me]) { cb({ ok: false, error: "Entre com um código de amigo (online) para usar guildas." }); return null; }
+        if (!allowN("g", perMin || 40)) { cb({ ok: false, error: "Muitas ações seguidas. Aguarde um instante." }); return null; }
+        return me;
+    };
+    const myGuild = (me) => (guildOf[me] && db.guilds[guildOf[me]]) || null;
+    const canManage = (g, me) => g && g.members[me] && roleRank(g.members[me].role) >= 1;
+    socket.on("guildMine", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb, 60); if (!me) return;
+        const g = myGuild(me);
+        cb({ ok: true, guild: g ? guildPayload(g, me) : null });
+    });
+    socket.on("guildList", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb); if (!me) return;
+        const q = String((data && data.q) || "").toLowerCase().trim();
+        const rows = Object.values(db.guilds).filter((g) => !q || g.name.toLowerCase().includes(q) || g.tag.toLowerCase() === q)
+            .sort((a, b) => (b.level - a.level) || (Object.keys(b.members).length - Object.keys(a.members).length)).slice(0, 25)
+            .map((g) => ({ id: g.id, name: g.name, tag: g.tag, level: g.level, count: Object.keys(g.members).length, max: guildMax(g), open: !!g.open, leaderName: (db.accounts[g.leader] || {}).name || "Treinador" }));
+        cb({ ok: true, guilds: rows });
+    });
+    socket.on("guildCreate", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb, 10); if (!me) return;
+        if (myGuild(me)) return cb({ ok: false, error: "Você já está em uma guilda." });
+        const name = String((data && data.name) || "").replace(/\s+/g, " ").trim();
+        const tag = String((data && data.tag) || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        if (!GUILD_NAME_RE.test(name)) return cb({ ok: false, error: "Nome inválido (3 a 16 letras ou números)." });
+        if (!GUILD_TAG_RE.test(tag)) return cb({ ok: false, error: "A sigla precisa ter 2 a 4 letras ou números." });
+        if (Object.values(db.guilds).some((g) => g.name.toLowerCase() === name.toLowerCase())) return cb({ ok: false, error: "Já existe uma guilda com esse nome." });
+        if (Object.values(db.guilds).some((g) => g.tag === tag)) return cb({ ok: false, error: "Essa sigla já está em uso." });
+        const id = "G" + crypto.randomBytes(4).toString("hex").toUpperCase();
+        const g = { id, name, tag, leader: me, open: true, motd: "", level: 1, bank: 0, created: Date.now(), members: { [me]: { role: "leader", joined: Date.now(), contrib: 0 } }, chat: [], daily: null };
+        db.guilds[id] = g; guildOf[me] = id; save();
+        cb({ ok: true, guild: guildPayload(g, me) });
+    });
+    const joinGuild = (g, me) => { g.members[me] = { role: "member", joined: Date.now(), contrib: 0 }; guildOf[me] = g.id; delete gInvites[me]; save(); guildBroadcast(g); };
+    socket.on("guildJoin", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb, 20); if (!me) return;
+        if (myGuild(me)) return cb({ ok: false, error: "Você já está em uma guilda." });
+        const g = db.guilds[String((data && data.id) || "")];
+        if (!g) return cb({ ok: false, error: "Guilda não encontrada." });
+        const invited = gInvites[me] && gInvites[me].id === g.id;
+        if (!g.open && !invited) return cb({ ok: false, error: "Guilda fechada: peça um convite a um oficial." });
+        if (Object.keys(g.members).length >= guildMax(g)) return cb({ ok: false, error: "Guilda cheia." });
+        joinGuild(g, me);
+        cb({ ok: true, guild: guildPayload(g, me) });
+    });
+    socket.on("guildInvite", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb, 20); if (!me) return;
+        const g = myGuild(me);
+        if (!canManage(g, me)) return cb({ ok: false, error: "Só o líder e os oficiais convidam." });
+        const target = normCode(data && data.code);
+        if (!CODE_RE.test(target) || !db.accounts[target] || target === me) return cb({ ok: false, error: "Jogador inválido." });
+        if (guildOf[target]) return cb({ ok: false, error: "Esse jogador já está em uma guilda." });
+        if (Object.keys(g.members).length >= guildMax(g)) return cb({ ok: false, error: "Guilda cheia." });
+        if (!online[target]) return cb({ ok: false, error: "Esse jogador está offline." });
+        gInvites[target] = { id: g.id, at: Date.now() };
+        io.to(online[target]).emit("guildInvite", { id: g.id, name: g.name, tag: g.tag, fromName: db.accounts[me].name || "Treinador" });
+        cb({ ok: true, name: db.accounts[target].name || "o jogador" });
+    });
+    socket.on("guildLeave", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb); if (!me) return;
+        if (!myGuild(me)) return cb({ ok: false, error: "Você não está em uma guilda." });
+        guildDrop(me);
+        cb({ ok: true });
+    });
+    socket.on("guildKick", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb); if (!me) return;
+        const g = myGuild(me), target = normCode(data && data.code);
+        if (!canManage(g, me) || !g.members[target] || target === me) return cb({ ok: false, error: "Não foi possível expulsar." });
+        if (roleRank(g.members[target].role) >= roleRank(g.members[me].role)) return cb({ ok: false, error: "Você só expulsa quem tem cargo menor que o seu." });
+        guildDrop(target);
+        const sid = online[target]; if (sid) io.to(sid).emit("guildUpdate", { guild: null, kicked: g.name });
+        cb({ ok: true });
+    });
+    socket.on("guildRole", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb); if (!me) return;
+        const g = myGuild(me), target = normCode(data && data.code), role = data && data.role;
+        if (!g || g.leader !== me || !g.members[target] || target === me) return cb({ ok: false, error: "Só o líder muda cargos." });
+        if (role === "leader") { g.members[me].role = "officer"; g.members[target].role = "leader"; g.leader = target; }
+        else if (role === "officer" || role === "member") g.members[target].role = role;
+        else return cb({ ok: false, error: "Cargo inválido." });
+        save(); guildBroadcast(g);
+        cb({ ok: true });
+    });
+    socket.on("guildSet", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb); if (!me) return;
+        const g = myGuild(me);
+        if (!canManage(g, me)) return cb({ ok: false, error: "Só o líder e os oficiais editam a guilda." });
+        if (data && typeof data.motd === "string") g.motd = data.motd.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 120);
+        if (data && typeof data.open === "boolean") g.open = data.open;
+        save(); guildBroadcast(g);
+        cb({ ok: true });
+    });
+    socket.on("guildDonate", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb, 20); if (!me) return;
+        const g = myGuild(me), amount = Math.max(0, Math.min(1000000, parseInt(data && data.amount, 10) || 0));
+        if (!g || !amount) return cb({ ok: false, error: "Valor inválido." });
+        g.bank += amount; g.members[me].contrib = (g.members[me].contrib || 0) + amount;
+        save(); guildBroadcast(g);
+        cb({ ok: true, guild: guildPayload(g, me) });
+    });
+    socket.on("guildUpgrade", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb, 10); if (!me) return;
+        const g = myGuild(me);
+        if (!canManage(g, me)) return cb({ ok: false, error: "Só o líder e os oficiais melhoram a guilda." });
+        if (g.level >= GUILD_MAX_LEVEL) return cb({ ok: false, error: "A guilda já está no nível máximo." });
+        const cost = guildUpCost(g);
+        if (g.bank < cost) return cb({ ok: false, error: "O banco precisa de " + cost + " de ouro." });
+        g.bank -= cost; g.level++;
+        save(); guildBroadcast(g);
+        cb({ ok: true, guild: guildPayload(g, me) });
+    });
+    socket.on("guildKills", (data) => {
+        const me = socket.data.code, g = me && myGuild(me);
+        if (!g || !allowN("gk", 30)) return;
+        const n = Math.max(0, Math.min(50, parseInt(data && data.n, 10) || 0));
+        if (!n) return;
+        const d = guildDaily(g);
+        d.kills += n; g.members[me].contrib = (g.members[me].contrib || 0) + n;
+        save();
+        if (d.kills - n < guildGoal(g) && d.kills >= guildGoal(g)) guildBroadcast(g);      // meta batida: avisa a guilda
+        else { const sid = online[me]; if (sid) io.to(sid).emit("guildUpdate", { guild: guildPayload(g, me) }); }
+    });
+    socket.on("guildClaim", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb, 10); if (!me) return;
+        const g = myGuild(me), d = g && guildDaily(g);
+        if (!g) return cb({ ok: false, error: "Você não está em uma guilda." });
+        if (d.kills < guildGoal(g)) return cb({ ok: false, error: "A meta de hoje ainda não foi batida." });
+        if (d.claimed[me]) return cb({ ok: false, error: "Você já pegou o prêmio de hoje." });
+        d.claimed[me] = true; save();
+        cb({ ok: true, gold: 500 + 100 * g.level, guild: guildPayload(g, me) });
+    });
+    socket.on("guildChat", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb, 20); if (!me) return;
+        const g = myGuild(me), text = String((data && data.text) || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 120);
+        if (!g || !text) return cb({ ok: false });
+        const msg = { c: me, n: (db.accounts[me] || {}).name || "Treinador", t: text, at: Date.now() };
+        g.chat.push(msg); if (g.chat.length > 50) g.chat.shift();
+        save();
+        for (const c of Object.keys(g.members)) { const sid = online[c]; if (sid) io.to(sid).emit("guildChat", msg); }
+        cb({ ok: true });
+    });
+    socket.on("guildChatHistory", (data, cb) => {
+        cb = asFn(cb);
+        const me = needGuild(cb, 30); if (!me) return;
+        const g = myGuild(me);
+        cb({ ok: true, chat: g ? g.chat.slice(-40) : [] });
+    });
+
     // --- CARTEIRA / PIX ---
     const walletEvent = (name, fn) => socket.on(name, async (data, cb) => {
         cb = asFn(cb);
@@ -507,6 +800,7 @@ io.on("connection", (socket) => {
         const code = socket.data.code;
         if (code && online[code] === socket.id) {
             delete online[code];
+            towerLeave(code);
             if (partyOf[code]) partyOff[code] = Date.now();      // fica no grupo por até 10 min (queda de sinal)
             if (db.accounts[code]) { db.accounts[code].lastSeen = Date.now(); save(); }
         }

@@ -13,6 +13,7 @@ import com.example.pokeworld.core.GameView;
 import com.example.pokeworld.entities.RemotePlayer;
 import com.example.pokeworld.managers.FriendManager;
 import com.example.pokeworld.managers.GroupManager;
+import com.example.pokeworld.managers.GuildManager;
 import com.example.pokeworld.managers.MultiplayerManager;
 import com.example.pokeworld.managers.SpriteManager;
 import com.example.pokeworld.world.ArenaLayout;
@@ -37,6 +38,10 @@ public class SocialHud {
 
     // convite recebido
     private final RectF inviteCard = new RectF(), inviteYes = new RectF(), inviteNo = new RectF();
+    // convite da Torre cooperativa e da guilda (cartões empilhados logo abaixo do convite de grupo)
+    private final RectF towerCard = new RectF(), towerYes = new RectF(), towerNo = new RectF();
+    private final RectF guildCard = new RectF(), guildYes = new RectF(), guildNo = new RectF();
+    private final RectF menuGuild = new RectF();
 
     // painel do grupo
     private final RectF leaveBtn = new RectF();
@@ -113,7 +118,25 @@ public class SocialHud {
             if (inviteCard.contains(x, y)) return true;
         }
 
+        if (gm.pendingTowerInvite() != null) {
+            if (towerYes.contains(x, y)) { gm.joinTower(); return true; }
+            if (towerNo.contains(x, y)) { gm.dismissTowerInvite(); return true; }
+            if (towerCard.contains(x, y)) return true;
+        }
+        GuildManager gld = GuildManager.getInstance();
+        if (gld.pendingInvite() != null) {
+            if (guildYes.contains(x, y)) { gld.acceptInvite(); return true; }
+            if (guildNo.contains(x, y)) { gld.dismissInvite(); return true; }
+            if (guildCard.contains(x, y)) return true;
+        }
+
         if (menuCode != null) {
+            if (menuGuild.contains(x, y)) {
+                GuildManager.Info gi = gld.get();
+                if (gi == null || !gi.canManage()) gv.ui.showMessage("Só líder e oficiais convidam para a guilda.");
+                else { gld.invite(menuCode, menuName); menuCode = null; }
+                return true;
+            }
             if (menuFriend.contains(x, y)) {
                 if (fm.isFriend(menuCode)) gv.ui.showMessage("✓ Vocês já são amigos.");
                 else { fm.sendRequest(menuCode); menuCode = null; }
@@ -159,7 +182,13 @@ public class SocialHud {
         if (gm.pendingInvite() == null) { inviteCard.setEmpty(); inviteYes.setEmpty(); inviteNo.setEmpty(); }
         if (!gm.inGroup()) { leaveBtn.setEmpty(); expandedCode = null; }
         if (gm.inGroup()) drawParty(canvas, gv, gm);
-        drawInvite(canvas, gm);
+        float next = drawInvite(canvas, gm);
+        next = drawBanner(canvas, next, GroupManager.getInstance().pendingTowerInvite() != null,
+                GroupManager.getInstance().pendingTowerInvite() == null ? "" : "🗼 " + GroupManager.getInstance().pendingTowerInvite().leaderName + " iniciou a Torre em grupo (andar " + GroupManager.getInstance().pendingTowerInvite().floor + ")",
+                "Entre agora: as ondas avançam juntas e o ouro rende mais", "ENTRAR", "IGNORAR", towerCard, towerYes, towerNo);
+        GuildManager.Invite gi = GuildManager.getInstance().pendingInvite();
+        drawBanner(canvas, next, gi != null, gi == null ? "" : "🛡 " + gi.fromName + " convidou você para a guilda [" + gi.tag + "] " + gi.name,
+                "Bônus de XP, meta diária com prêmio, banco e chat", "ENTRAR", "RECUSAR", guildCard, guildYes, guildNo);
         if (menuCode != null) drawMenu(canvas, gv, gm);
     }
 
@@ -222,9 +251,9 @@ public class SocialHud {
         paint.setStyle(Paint.Style.FILL);
     }
 
-    private void drawInvite(Canvas canvas, GroupManager gm) {
+    private float drawInvite(Canvas canvas, GroupManager gm) {
         GroupManager.Invite inv = gm.pendingInvite();
-        if (inv == null) return;
+        if (inv == null) return 112 * k;
         float w = canvas.getWidth();
         float cw = Math.min(460 * k, w - 40 * k), ch = 92 * k;
         inviteCard.set(w / 2f - cw / 2f, 112 * k, w / 2f + cw / 2f, 112 * k + ch);
@@ -236,12 +265,29 @@ public class SocialHud {
         inviteNo.set(inviteCard.centerX() + 6 * k, inviteCard.bottom - 38 * k, inviteCard.right - 14 * k, inviteCard.bottom - 8 * k);
         button(canvas, inviteYes, "ACEITAR", Color.rgb(90, 210, 130), true);
         button(canvas, inviteNo, "RECUSAR", Color.rgb(200, 90, 90), true);
+            return inviteCard.bottom + 8 * k;
+    }
+
+    /** Cartão de convite genérico; devolve o y onde o próximo cartão começa. */
+    private float drawBanner(Canvas canvas, float y, boolean active, String title, String sub, String yesLabel, String noLabel, RectF card, RectF yes, RectF no) {
+        if (!active) { card.setEmpty(); yes.setEmpty(); no.setEmpty(); return y; }
+        float w = canvas.getWidth();
+        float cw = Math.min(460 * k, w - 40 * k), ch = 92 * k;
+        card.set(w / 2f - cw / 2f, y, w / 2f + cw / 2f, y + ch);
+        panel(canvas, card, Color.argb(240, 20, 36, 62), Color.rgb(255, 196, 64));
+        text(canvas, fitTo(title, cw - 24 * k, 16 * k), card.centerX(), card.top + 28 * k, 16 * k, Color.WHITE, Paint.Align.CENTER, true);
+        text(canvas, fitTo(sub, cw - 24 * k, 13 * k), card.centerX(), card.top + 48 * k, 13 * k, Color.rgb(150, 162, 182), Paint.Align.CENTER, false);
+        yes.set(card.left + 14 * k, card.bottom - 38 * k, card.centerX() - 6 * k, card.bottom - 8 * k);
+        no.set(card.centerX() + 6 * k, card.bottom - 38 * k, card.right - 14 * k, card.bottom - 8 * k);
+        button(canvas, yes, yesLabel, Color.rgb(90, 210, 130), true);
+        button(canvas, no, noLabel, Color.rgb(200, 90, 90), true);
+        return card.bottom + 8 * k;
     }
 
     private void drawMenu(Canvas canvas, GameView gv, GroupManager gm) {
         FriendManager fm = FriendManager.getInstance();
         float w = canvas.getWidth(), h = canvas.getHeight();
-        float cw = Math.min(380 * k, w - 40 * k), ch = 232 * k;
+        float cw = Math.min(380 * k, w - 40 * k), ch = 292 * k;
         menuCard.set(w / 2f - cw / 2f, h / 2f - ch / 2f - 30 * k, w / 2f + cw / 2f, h / 2f + ch / 2f - 30 * k);
         paint.setStyle(Paint.Style.FILL); paint.setColor(Color.argb(90, 0, 0, 0));
         canvas.drawRect(0, 0, w, h, paint);
@@ -257,9 +303,12 @@ public class SocialHud {
         float bx = menuCard.left + 20 * k, bxr = menuCard.right - 20 * k, bh = 46 * k;
         menuFriend.set(bx, menuCard.top + 72 * k, bxr, menuCard.top + 72 * k + bh);
         menuGroup.set(bx, menuFriend.bottom + 10 * k, bxr, menuFriend.bottom + 10 * k + bh);
-        menuClose.set(bx, menuGroup.bottom + 10 * k, bxr, menuGroup.bottom + 10 * k + 36 * k);
+        menuGuild.set(bx, menuGroup.bottom + 10 * k, bxr, menuGroup.bottom + 10 * k + bh);
+        menuClose.set(bx, menuGuild.bottom + 10 * k, bxr, menuGuild.bottom + 10 * k + 36 * k);
         button(canvas, menuFriend, friend ? "✓ JÁ SÃO AMIGOS" : "🤝 PEDIR AMIZADE", Color.rgb(120, 200, 255), !friend);
         button(canvas, menuGroup, member ? "👥 JÁ ESTÁ NO GRUPO" : "👥 CONVIDAR PARA O GRUPO", Color.rgb(255, 205, 80), canInvite);
+        GuildManager.Info myGuild = GuildManager.getInstance().get();
+        button(canvas, menuGuild, "🛡 CONVIDAR PARA A GUILDA", Color.rgb(190, 140, 255), myGuild != null && myGuild.canManage());
         button(canvas, menuClose, "FECHAR", Color.rgb(160, 168, 184), true);
     }
 
