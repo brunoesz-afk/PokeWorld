@@ -543,6 +543,7 @@ public class WorldManager {
                 it.remove();
                 continue;
             }
+            if (!e.isAlive() && e.worldBoss) { it.remove(); continue; }     // o Chefe Mundial só vale pelo dano enviado ao servidor
             if (!e.isAlive()) {
                 int xp = (int) (((e.level * 20) + (e.isBoss ? 200 : 0)) * com.example.pokeworld.entities.Progression.expFactor(c.getLevel(), e.level)
                         * (1.0 + com.example.pokeworld.managers.GuildManager.getInstance().xpBonus()));   // bônus da guilda: +2% por nível

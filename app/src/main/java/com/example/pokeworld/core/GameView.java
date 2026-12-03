@@ -170,6 +170,7 @@ public class GameView {
 
         // Guilda: abates da meta diária, atualização periódica e ajustes de ouro (doações, prêmios)
         com.example.pokeworld.managers.GuildManager.getInstance().tick();
+        com.example.pokeworld.managers.WorldBossManager.getInstance().tick(this);
         int guildGold = com.example.pokeworld.managers.GuildManager.getInstance().pollGold();
         if (guildGold != 0 && player != null) player.addGold(guildGold);
 

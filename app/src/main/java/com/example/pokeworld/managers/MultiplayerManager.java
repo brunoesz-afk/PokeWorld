@@ -89,6 +89,7 @@ public class MultiplayerManager {
                 }
                 socket.on("guildUpdate", args -> { if (args.length > 0 && args[0] instanceof JSONObject) GuildManager.getInstance().onUpdate((JSONObject) args[0]); });
                 socket.on("guildInvite", args -> { if (args.length > 0 && args[0] instanceof JSONObject) GuildManager.getInstance().onInvite((JSONObject) args[0]); });
+                socket.on("bossDefeated", args -> WorldBossManager.getInstance().onDefeated(args.length > 0 && args[0] instanceof JSONObject ? (JSONObject) args[0] : null));
                 socket.on("guildChat", args -> { if (args.length > 0 && args[0] instanceof JSONObject) GuildManager.getInstance().onChat((JSONObject) args[0]); });
 
                 socket.on("identityRejected", args ->

@@ -28,6 +28,7 @@ public class ExploringUI extends BaseUI {
     public RectF teleportBtn = new RectF();
     public RectF friendsBtn = new RectF();
     public RectF guildBtn = new RectF();
+    public RectF bossBtn = new RectF();
     public final RewardBar rewardBar = new RewardBar();
     public final SocialHud social = new SocialHud();   // menu de jogadores, grupo e convites
     public RectF towerBtn = new RectF();
@@ -155,6 +156,7 @@ public class ExploringUI extends BaseUI {
         // AMIGOS continua ao lado do minimapa, onde já estava
         friendsBtn.set(minimapRect.left - 8 * k - 100 * k, minimapRect.top + 150 * k, minimapRect.left - 8 * k, minimapRect.top + 150 * k + 84 * k);
         guildBtn.set(friendsBtn.left - 8 * k - 100 * k, friendsBtn.top, friendsBtn.left - 8 * k, friendsBtn.bottom);
+        bossBtn.set(guildBtn.left - 8 * k - 100 * k, guildBtn.top, guildBtn.left - 8 * k, guildBtn.bottom);
         
         interactBtn.set(w/2f - 150, h - 120, w/2f + 150, h - 40);
         captureBtn.set(w/2f - 150, h - 220, w/2f + 150, h - 140);
@@ -328,6 +330,14 @@ public class ExploringUI extends BaseUI {
             float br = 11 * uiScale(canvas.getWidth(), canvas.getHeight());
             paint.setColor(Color.rgb(220, 50, 50));
             canvas.drawCircle(guildBtn.right - br * 0.3f, guildBtn.top + br * 0.3f, br, paint);
+        }
+        drawIcon(canvas, bossBtn, "🌍");
+        paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE); paint.setTextSize(16 * uiScale(canvas.getWidth(), canvas.getHeight())); paint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText("CHEFE", bossBtn.centerX(), bossBtn.bottom + 18 * uiScale(canvas.getWidth(), canvas.getHeight()), paint);
+        if (com.example.pokeworld.managers.WorldBossManager.getInstance().hasClaim()) {
+            float br = 11 * uiScale(canvas.getWidth(), canvas.getHeight());
+            paint.setColor(Color.rgb(220, 50, 50));
+            canvas.drawCircle(bossBtn.right - br * 0.3f, bossBtn.top + br * 0.3f, br, paint);
         }
         drawIcon(canvas, towerBtn, "🗼");
         

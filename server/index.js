@@ -30,7 +30,7 @@ const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
 const CODE_RE = /^[A-Z0-9]{8}$/;
 const SECRET_RE = /^[A-Za-z0-9]{16,64}$/;
 
-let db = { accounts: {}, inbox: {}, reqs: {}, guilds: {} };
+let db = { accounts: {}, inbox: {}, reqs: {}, guilds: {}, wboss: { cur: null, prev: null } };
 try {
     db = { ...db, ...JSON.parse(fs.readFileSync(DATA_FILE, "utf8")) };
 } catch (e) { /* primeiro uso */ }
@@ -206,6 +206,40 @@ function guildDrop(code) {            // tira o jogador da guilda (sair/expulsã
     }
     save();
     guildBroadcast(g);
+}
+
+// ---------------------------------------------------------------------------
+// CHEFE MUNDIAL: um chefe por semana (segunda a domingo, horário de Brasília) com vida GLOBAL. Cada aparelho luta contra
+// uma cópia local e avisa o dano causado; o servidor soma, mostra o ranking e libera o prêmio ao fim da semana (ou ao derrotá-lo).
+// ---------------------------------------------------------------------------
+const WB_BOSSES = [
+    { name: "Gengar", level: 60 }, { name: "Charizard", level: 60 }, { name: "Onix", level: 60 }, { name: "Gyarados", level: 60 },
+    { name: "Alakazam", level: 60 }, { name: "Arcanine", level: 60 }, { name: "Machamp", level: 60 }, { name: "Golem", level: 60 },
+];
+const WB_HP = Math.max(10000, parseInt(process.env.WORLD_BOSS_HP, 10) || 250000);
+const WB_MIN_DMG = 1000;          // dano mínimo para ter direito ao prêmio
+const WB_MAX_HIT = 8000;          // limite por aviso (um aparelho honesto não passa disso em ~4 s)
+const brasiliaDay = () => Math.floor((Date.now() - 3 * 3600 * 1000) / 86400000);
+const wbWeek = () => Math.floor((brasiliaDay() + 3) / 7);              // semana de segunda a domingo
+const wbDaysLeft = () => 7 - ((brasiliaDay() + 3) % 7);
+function wbEnsure() {
+    const w = wbWeek();
+    if (!db.wboss) db.wboss = { cur: null, prev: null };
+    if (!db.wboss.cur || db.wboss.cur.week !== w) {
+        db.wboss.prev = db.wboss.cur;
+        const b = WB_BOSSES[w % WB_BOSSES.length];
+        db.wboss.cur = { week: w, name: b.name, level: b.level, maxHp: WB_HP, hp: WB_HP, defeated: false, dmg: {}, claimed: {} };
+        save();
+    }
+    return db.wboss.cur;
+}
+const wbRanking = (r) => Object.entries(r.dmg).map(([c, v]) => ({ code: c, dmg: v })).sort((a, b) => b.dmg - a.dmg);
+function wbPrize(r, code) {
+    const rank = wbRanking(r).findIndex((x) => x.code === code) + 1;
+    let gold = 3000, gems = 5, boost = 0;
+    if (r.defeated) { gems += 10; boost += 2; gold += 4000; }
+    if (rank === 1) { gems += 20; boost += 3; } else if (rank >= 2 && rank <= 3) { gems += 10; boost += 1; } else if (rank >= 4 && rank <= 10) gems += 5;
+    return { gold, gems, boost, rank };
 }
 
 const noop = () => {};
@@ -715,6 +749,60 @@ io.on("connection", (socket) => {
         const me = needGuild(cb, 30); if (!me) return;
         const g = myGuild(me);
         cb({ ok: true, chat: g ? g.chat.slice(-40) : [] });
+    });
+
+
+    // --- CHEFE MUNDIAL ---
+    const wbView = (r, me, isPrev) => {
+        const rank = wbRanking(r), mine = r.dmg[me] || 0, idx = rank.findIndex((x) => x.code === me);
+        return {
+            week: r.week, name: r.name, level: r.level, hp: r.hp, maxHp: r.maxHp, defeated: r.defeated, daysLeft: isPrev ? 0 : wbDaysLeft(),
+            mine, rank: idx + 1, claimed: !!r.claimed[me], minDmg: WB_MIN_DMG, participants: rank.length,
+            canClaim: !r.claimed[me] && mine >= WB_MIN_DMG && (isPrev || r.defeated), prize: mine >= WB_MIN_DMG ? wbPrize(r, me) : null,
+            top: rank.slice(0, 10).map((x) => ({ name: (db.accounts[x.code] || {}).name || "Treinador", dmg: x.dmg, me: x.code === me })),
+        };
+    };
+    socket.on("bossInfo", (data, cb) => {
+        cb = asFn(cb);
+        const me = socket.data.code;
+        if (!me || !db.accounts[me]) return cb({ ok: false, error: "Entre com um código de amigo (online) para enfrentar o chefe mundial." });
+        if (!allowN("bi", 30)) return cb({ ok: false, error: "Muitas ações seguidas. Aguarde um instante." });
+        const cur = wbEnsure(), prev = db.wboss.prev;
+        const pv = prev && !prev.claimed[me] && (prev.dmg[me] || 0) >= WB_MIN_DMG ? wbView(prev, me, true) : null;
+        cb({ ok: true, cur: wbView(cur, me, false), prev: pv });
+    });
+    socket.on("bossHit", (data, cb) => {
+        cb = asFn(cb);
+        const me = socket.data.code;
+        if (!me || !db.accounts[me]) return cb({ ok: false });
+        if (!allowN("bh", 24)) return cb({ ok: false, error: "slow" });
+        const r = wbEnsure();
+        const dmg = Math.max(0, Math.min(WB_MAX_HIT, parseInt(data && data.dmg, 10) || 0));
+        if (!dmg || r.defeated) return cb({ ok: true, hp: r.hp, maxHp: r.maxHp, defeated: r.defeated, mine: r.dmg[me] || 0 });
+        const real = Math.min(dmg, r.hp);
+        r.hp -= real;
+        r.dmg[me] = (r.dmg[me] || 0) + real;
+        if (r.hp <= 0) {
+            r.hp = 0; r.defeated = true;
+            io.emit("bossDefeated", { name: r.name, week: r.week });
+        }
+        save();
+        cb({ ok: true, hp: r.hp, maxHp: r.maxHp, defeated: r.defeated, mine: r.dmg[me] });
+    });
+    socket.on("bossClaim", (data, cb) => {
+        cb = asFn(cb);
+        const me = socket.data.code;
+        if (!me || !db.accounts[me]) return cb({ ok: false, error: "Entre com um código de amigo." });
+        if (!allowN("bc", 10)) return cb({ ok: false, error: "Muitas ações seguidas." });
+        const cur = wbEnsure(), week = parseInt(data && data.week, 10);
+        const r = cur.week === week ? cur : db.wboss.prev && db.wboss.prev.week === week ? db.wboss.prev : null;
+        if (!r) return cb({ ok: false, error: "Esse chefe já passou." });
+        if (r.claimed[me]) return cb({ ok: false, error: "Você já pegou esse prêmio." });
+        if ((r.dmg[me] || 0) < WB_MIN_DMG) return cb({ ok: false, error: "Cause pelo menos " + WB_MIN_DMG + " de dano para ter o prêmio." });
+        if (r === cur && !r.defeated) return cb({ ok: false, error: "O prêmio sai quando o chefe cair ou a semana acabar." });
+        const prize = wbPrize(r, me);
+        r.claimed[me] = true; save();
+        cb({ ok: true, ...prize, defeated: r.defeated });
     });
 
     // --- CARTEIRA / PIX ---

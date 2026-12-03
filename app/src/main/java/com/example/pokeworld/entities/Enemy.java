@@ -20,6 +20,7 @@ public class Enemy {
     public double positionX, positionY, radius;
     public int hp, maxHp, color, level;
     public boolean isAlive = true;
+    public boolean worldBoss = false;   // cópia local do Chefe Mundial: sem XP, drops nem missões
     public boolean isBoss = false;
     public boolean isShiny = false;
     public boolean isPet = false;

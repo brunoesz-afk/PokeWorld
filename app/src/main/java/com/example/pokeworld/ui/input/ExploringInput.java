@@ -194,6 +194,7 @@ public class ExploringInput implements InputExtension {
             return true;
         }
         if (ui.friendsBtn.contains(x, y)) { gv.ui.state = UIManager.UIState.FRIENDS; return true; }
+        if (ui.bossBtn.contains(x, y)) { gv.ui.state = UIManager.UIState.WORLD_BOSS; com.example.pokeworld.managers.WorldBossManager.getInstance().refresh(); return true; }
         if (ui.guildBtn.contains(x, y)) { gv.ui.state = UIManager.UIState.GUILD; com.example.pokeworld.managers.GuildManager.getInstance().refresh(); return true; }
         if (ui.teleportBtn.contains(x, y)) {
             if (gv.tutorial != null && gv.tutorial.getCurrentState() == com.example.pokeworld.managers.TutorialManager.State.CLICK_COMPASS_TUTORIAL) {

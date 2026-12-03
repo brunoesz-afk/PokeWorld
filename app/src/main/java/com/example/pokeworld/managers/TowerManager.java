@@ -37,6 +37,9 @@ public class TowerManager {
     public boolean isEndlessUnlocked() { return getHighestCleared() >= MAX_FLOOR; }
 
     public boolean isCoop() { return coop; }
+
+    /** Encerra qualquer run da Torre em andamento (solo ou em grupo) antes de usar o mapa para outra coisa. */
+    public void abandonRun() { leaveCoop(true); waveActive = false; waitingForNpcAdvance = false; }
     public int getCoopSize() { return coopSize; }
 
     private void leaveCoop(boolean tellServer) {
